@@ -66,6 +66,7 @@
     .sidebar {
         width: 244px;
         flex-shrink: 0;
+        overflow-y: auto;
         background: linear-gradient(180deg, #111C3A 0%, #0B1428 100%);
         color: #fff;
         padding: 22px 14px;
@@ -77,6 +78,15 @@
         gap: 3px;
         border-right: 1px solid rgba(255, 255, 255, .06);
         box-shadow: var(--shadow-lg);
+    }
+
+    .sidebar .nav-label {
+        margin: 14px 12px 4px;
+        font-size: .68rem;
+        font-weight: 700;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+        color: #5F6F96;
     }
 
     .sidebar .brand {
@@ -1142,8 +1152,50 @@
         <a href="<?= site_url('backoffice/verifikasi-identitas') ?>"
             class="<?= $nav === 'verifikasi' ? 'active' : '' ?>">Verifikasi Identitas</a>
         <?php endif; ?>
+        <?php if (admin_can('document.view') || admin_can('document.manage')): ?>
+        <a href="<?= site_url('backoffice/documents') ?>" class="<?= $nav === 'dokumen' ? 'active' : '' ?>">Dokumen</a>
+        <?php endif; ?>
+        <?php if (admin_can('notification.view')): ?>
+        <a href="<?= site_url('backoffice/notifications') ?>"
+            class="<?= $nav === 'notifikasi' ? 'active' : '' ?>">Notifikasi</a>
+        <?php endif; ?>
+        <?php if (admin_can('report.view') || admin_can('report.finance')): ?>
+        <a href="<?= site_url('backoffice/reports') ?>" class="<?= $nav === 'laporan' ? 'active' : '' ?>">Laporan</a>
+        <?php endif; ?>
+        <?php if (admin_can('branch.manage') || admin_can('user.manage') || admin_can('role.manage') || admin_can('permission.manage')
+               || admin_can('setting.business') || admin_can('setting.system') || admin_can('audit.view')): ?>
+        <div class="nav-label">Pengaturan</div>
+        <?php endif; ?>
+        <?php if (admin_can('branch.manage')): ?>
+        <a href="<?= site_url('backoffice/branches') ?>" class="<?= $nav === 'cabang' ? 'active' : '' ?>">Cabang</a>
+        <?php endif; ?>
+        <?php if (admin_can('user.manage')): ?>
+        <a href="<?= site_url('backoffice/users') ?>" class="<?= $nav === 'user' ? 'active' : '' ?>">User</a>
+        <?php endif; ?>
+        <?php if (admin_can('role.manage')): ?>
+        <a href="<?= site_url('backoffice/roles') ?>" class="<?= $nav === 'role' ? 'active' : '' ?>">Role</a>
+        <?php endif; ?>
+        <?php if (admin_can('permission.manage')): ?>
+        <a href="<?= site_url('backoffice/permissions') ?>"
+            class="<?= $nav === 'permission' ? 'active' : '' ?>">Permission</a>
+        <?php endif; ?>
+        <?php if (admin_can('setting.business')): ?>
+        <a href="<?= site_url('backoffice/settings/business') ?>"
+            class="<?= $nav === 'profil-usaha' ? 'active' : '' ?>">Profil Usaha</a>
+        <?php endif; ?>
+        <?php if (admin_can('setting.system')): ?>
+        <a href="<?= site_url('backoffice/settings/system') ?>"
+            class="<?= $nav === 'pengaturan' ? 'active' : '' ?>">Pengaturan Sistem</a>
+        <?php endif; ?>
+        <?php if (admin_can('audit.view')): ?>
+        <a href="<?= site_url('backoffice/activity-logs') ?>" class="<?= $nav === 'audit' ? 'active' : '' ?>">Activity
+            Log</a>
+        <?php endif; ?>
         <div class="spacer"></div>
-        <div class="who"><?= esc(session()->get('admin_name')) ?> · <?= esc(session()->get('admin_role')) ?></div>
+        <a class="who" href="<?= site_url('backoffice/account') ?>"
+            style="display:block;<?= $nav === 'akun' ? 'color:#fff' : '' ?>">
+            <?= esc(session()->get('admin_name')) ?> · <?= esc(session()->get('admin_role')) ?> — Profil Saya
+        </a>
         <form action="<?= site_url('backoffice/logout') ?>" method="post">
             <?= csrf_field() ?>
             <button type="submit">Keluar</button>

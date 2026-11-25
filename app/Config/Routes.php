@@ -276,6 +276,124 @@ $routes->group('backoffice', ['namespace' => 'App\Controllers\Backoffice'], stat
         $routes->post('(:segment)/note', 'CustomerController::addNote/$1', $manage);
         $routes->post('(:segment)/document', 'CustomerController::addDocument/$1', $manage);
     });
+
+        // =====================================================
+    // DOC-01: Dokumen
+    // =====================================================
+    $routes->group('documents', static function ($routes) {
+        $view   = ['filter' => 'backofficeAuth:document.view,document.manage,customer.verify,customer.manage,customer.view'];
+        $manage = ['filter' => 'backofficeAuth:document.manage'];
+        $verify = ['filter' => 'backofficeAuth:customer.verify'];
+
+        $routes->get('/', 'DocumentController::index', $view);
+        $routes->get('file/(:segment)/(:segment)', 'DocumentController::file/$1/$2', $view);
+        $routes->post('upload', 'DocumentController::upload', $manage);
+        $routes->post('booking/(:segment)/visibility', 'DocumentController::visibility/$1', $manage);
+        $routes->post('customer/(:segment)/verify', 'DocumentController::verifyCustomerDoc/$1', $verify);
+        $routes->post('customer/(:segment)/reject', 'DocumentController::rejectCustomerDoc/$1', $verify);
+    });
+
+    // =====================================================
+    // COM-01: Notifikasi
+    // =====================================================
+    $routes->group('notifications', static function ($routes) {
+        $routes->get('/', 'NotificationController::index', ['filter' => 'backofficeAuth:notification.view']);
+        $routes->post('retry/(:segment)', 'NotificationController::retry/$1', ['filter' => 'backofficeAuth:notification.retry']);
+    });
+
+    // =====================================================
+    // RPT-01..05: Laporan  (route literal sebelum export/(:segment))
+    // =====================================================
+    $routes->group('reports', static function ($routes) {
+        $view = ['filter' => 'backofficeAuth:report.view,report.finance'];
+        $fin  = ['filter' => 'backofficeAuth:report.finance'];
+        $exp  = ['filter' => 'backofficeAuth:report.export'];
+
+        $routes->get('/', 'ReportController::index', $view);
+        $routes->get('bookings', 'ReportController::bookings', $view);
+        $routes->get('finance', 'ReportController::finance', $fin);
+        $routes->get('utilization', 'ReportController::utilizationPage', $view);
+        $routes->get('customers', 'ReportController::customers', $view);
+        $routes->get('export/(:segment)', 'ReportController::export/$1', $exp);
+    });
+
+        // =====================================================
+    // ORG-01: Cabang / Lokasi
+    // =====================================================
+    $routes->group('branches', static function ($routes) {
+        $f = ['filter' => 'backofficeAuth:branch.manage'];
+        $routes->get('/', 'BranchController::index', $f);
+        $routes->get('baru', 'BranchController::create', $f);
+        $routes->post('simpan', 'BranchController::store', $f);
+        $routes->get('ubah/(:segment)', 'BranchController::edit/$1', $f);
+        $routes->post('ubah/(:segment)', 'BranchController::update/$1', $f);
+        $routes->post('status/(:segment)', 'BranchController::status/$1', $f);
+    });
+
+    // =====================================================
+    // USR-01: User Internal
+    // =====================================================
+    $routes->group('users', static function ($routes) {
+        $f = ['filter' => 'backofficeAuth:user.manage'];
+        $routes->get('/', 'UserController::index', $f);
+        $routes->get('baru', 'UserController::create', $f);
+        $routes->post('simpan', 'UserController::store', $f);
+        $routes->get('ubah/(:segment)', 'UserController::edit/$1', $f);
+        $routes->post('ubah/(:segment)', 'UserController::update/$1', $f);
+        $routes->post('status/(:segment)', 'UserController::status/$1', $f);
+        $routes->post('reset-password/(:segment)', 'UserController::resetPassword/$1', $f);
+    });
+
+    // =====================================================
+    // SEC-01: Role   |   SEC-02: Permission Matrix
+    // =====================================================
+    $routes->group('roles', static function ($routes) {
+        $f = ['filter' => 'backofficeAuth:role.manage'];
+        $routes->get('/', 'RoleController::index', $f);
+        $routes->get('baru', 'RoleController::create', $f);
+        $routes->post('simpan', 'RoleController::store', $f);
+        $routes->get('ubah/(:segment)', 'RoleController::edit/$1', $f);
+        $routes->post('ubah/(:segment)', 'RoleController::update/$1', $f);
+        $routes->post('hapus/(:segment)', 'RoleController::delete/$1', $f);
+    });
+    $routes->group('permissions', static function ($routes) {
+        $f = ['filter' => 'backofficeAuth:permission.manage'];
+        $routes->get('/', 'PermissionController::index', $f);
+        $routes->post('simpan', 'PermissionController::save', $f);
+    });
+
+    // =====================================================
+    // SET-01 Profil Usaha  |  SET-02 Pengaturan Sistem
+    // =====================================================
+    $routes->group('settings', static function ($routes) {
+        $biz = ['filter' => 'backofficeAuth:setting.business'];
+        $sys = ['filter' => 'backofficeAuth:setting.system'];
+        $routes->get('business', 'SettingController::business', $biz);
+        $routes->post('business', 'SettingController::saveBusiness', $biz);
+        $routes->get('system', 'SettingController::system', $sys);
+        $routes->post('system/tambah', 'SettingController::addSystem', $sys);
+        $routes->post('system/simpan/(:segment)', 'SettingController::saveSystem/$1', $sys);
+        $routes->post('system/override/hapus/(:segment)', 'SettingController::deleteOverride/$1', $sys);
+    });
+
+    // =====================================================
+    // AUD-01: Activity Log
+    // =====================================================
+    $routes->group('activity-logs', static function ($routes) {
+        $routes->get('export', 'ActivityLogController::export', ['filter' => 'backofficeAuth:audit.export']);
+        $routes->get('/', 'ActivityLogController::index', ['filter' => 'backofficeAuth:audit.view']);
+    });
+
+    // =====================================================
+    // ACC-01: Profil Saya & Password (cukup login)
+    // =====================================================
+    $routes->group('account', ['filter' => 'backofficeAuth'], static function ($routes) {
+        $routes->get('/', 'AccountController::index');
+        $routes->post('profil', 'AccountController::updateProfile');
+        $routes->post('password', 'AccountController::changePassword');
+        $routes->post('sesi/cabut', 'AccountController::revokeSessions');
+    });
+
 });
 
 // =====================================================
