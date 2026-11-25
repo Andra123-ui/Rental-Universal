@@ -40,7 +40,7 @@ class PaymentModel extends Model
     /**
      * Cari payments berdasarkan customer_id dengan join ke bookings
      */
-    public function getPaymentsByCustomer(int $customerId, ?string $status = null, int $limit = 0, int $offset = 0): array
+    public function getPaymentsByCustomer(int $customerId, ?string $status = null, int $limit = 0, int $offset = 0, ?string $search = null): array
     {
         $builder = $this->db->table('payments p')
             ->select('p.*, b.invoice_no, b.customer_id, b.status as booking_status, b.customer_name_snapshot')
@@ -50,6 +50,13 @@ class PaymentModel extends Model
 
         if ($status !== null && $status !== '' && $status !== 'ALL') {
             $builder->where('p.status', $status);
+        }
+
+        if (!empty($search)) {
+            $builder->groupStart()
+                ->like('p.payment_no', $search)
+                ->orLike('b.invoice_no', $search)
+                ->groupEnd();
         }
 
         if ($limit > 0) {
@@ -97,6 +104,24 @@ class PaymentModel extends Model
             ->where('b.customer_id', $customerId)
             ->get()
             ->getRowArray();
+    }
+
+    /**
+     * Temukan payment berdasarkan reference_no (Midtrans Order ID)
+     */
+    public function findByReference(string $referenceNo): ?array
+    {
+        return $this->where('reference_no', $referenceNo)->first();
+    }
+
+    /**
+     * Temukan payment terbaru untuk sebuah booking
+     */
+    public function findLatestByBooking(int $bookingId): ?array
+    {
+        return $this->where('booking_id', $bookingId)
+            ->orderBy('id', 'DESC')
+            ->first();
     }
 }
 

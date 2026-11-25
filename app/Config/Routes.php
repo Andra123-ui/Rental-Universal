@@ -67,6 +67,14 @@ $routes->get('/help', 'Help::index');
 $routes->get('/track/(:segment)', 'Tracking::index/$1', ['filter' => 'customerAuth']);
 $routes->get('/track/(:segment)/payment', 'Payment::index/$1', ['filter' => 'customerAuth']);
 $routes->post('/track/(:segment)/payment/process', 'Payment::process/$1', ['filter' => 'customerAuth']);
+$routes->post('/track/(:segment)/payment/snap-token', 'Payment::getSnapToken/$1', ['filter' => 'customerAuth']);
+$routes->get('/track/(:segment)/payment/check-status', 'Payment::checkStatus/$1', ['filter' => 'customerAuth']);
+$routes->post('/track/(:segment)/payment/finish', 'Payment::finish/$1', ['filter' => 'customerAuth']);
+
+// MIDTRANS WEBHOOK (Server-to-Server)
+$routes->post('/payment/notification', 'Payment::notification');
+$routes->post('/midtrans/notification', 'Payment::notification');
+$routes->post('/api/midtrans/webhook', 'Payment::notification');
 
 // =====================================================
 // CUSTOMER PORTAL & AUTH (OTP WhatsApp)

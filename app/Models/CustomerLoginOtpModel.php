@@ -34,9 +34,11 @@ class CustomerLoginOtpModel extends Model
     public const STATUS_USED    = 'USED';    // one-time use, di-set setelah verifikasi sukses
     public const STATUS_EXPIRED = 'EXPIRED';
     public const STATUS_BLOCKED = 'BLOCKED'; // max attempts terlampaui
+    public const STATUS_FAILED  = 'FAILED';  // pengiriman via gateway gagal
 
     /**
      * Hitung berapa kali phone ini minta OTP dalam window waktu tertentu.
+     * Hanya menghitung OTP yang berhasil dikirim (PENDING atau USED).
      * Dipakai untuk rate limit per-phone.
      */
     public function countRecentByPhone(string $phone, int $windowSeconds): int
@@ -45,12 +47,14 @@ class CustomerLoginOtpModel extends Model
 
         return $this->where('phone', $phone)
             ->where('purpose', self::PURPOSE_LOGIN)
+            ->whereIn('status', [self::STATUS_PENDING, self::STATUS_USED])
             ->where('created_at >=', $since)
             ->countAllResults();
     }
 
     /**
      * Hitung berapa kali IP ini minta OTP dalam window waktu tertentu.
+     * Hanya menghitung OTP yang berhasil dikirim (PENDING atau USED).
      * Dipakai untuk rate limit per-IP.
      */
     public function countRecentByIp(string $ip, int $windowSeconds): int
@@ -59,6 +63,7 @@ class CustomerLoginOtpModel extends Model
 
         return $this->where('requested_ip', $ip)
             ->where('purpose', self::PURPOSE_LOGIN)
+            ->whereIn('status', [self::STATUS_PENDING, self::STATUS_USED])
             ->where('created_at >=', $since)
             ->countAllResults();
     }
@@ -111,5 +116,10 @@ class CustomerLoginOtpModel extends Model
     public function markExpired(int $otpId): void
     {
         $this->update($otpId, ['status' => self::STATUS_EXPIRED]);
+    }
+
+    public function markFailed(int $otpId): void
+    {
+        $this->update($otpId, ['status' => self::STATUS_FAILED]);
     }
 }

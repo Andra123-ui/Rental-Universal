@@ -14,7 +14,7 @@ class Checkout extends BaseController
 {
     protected const CART_KEY = 'rental_cart';
     protected const CHECKOUT_KEY = 'checkout_data';
-    protected const PAYMENT_WINDOW_MINUTES = 3;
+    protected const PAYMENT_WINDOW_MINUTES = 15;
     protected const COOLDOWN_SECONDS = 120;
     protected const BUY_NOW_KEY = 'buy_now_cart';
     protected $helpers = ['business'];

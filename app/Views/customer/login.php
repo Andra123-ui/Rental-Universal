@@ -85,11 +85,32 @@ document.addEventListener('DOMContentLoaded', function () {
     var phoneInput = document.getElementById('phoneInput');
     var btnSubmit = document.getElementById('btnSubmitOtp');
     var btnText = document.getElementById('btnSubmitText');
+    var isSubmitting = false;
+    var cooldownTimer = null;
+
+    // Mulai hitung mundur cooldown pada tombol
+    function startButtonCooldown(seconds) {
+        if (cooldownTimer) clearInterval(cooldownTimer);
+        var remaining = parseInt(seconds, 10) || 60;
+        btnSubmit.disabled = true;
+        btnText.textContent = 'Tunggu (' + remaining + 's)';
+
+        cooldownTimer = setInterval(function () {
+            remaining--;
+            if (remaining <= 0) {
+                clearInterval(cooldownTimer);
+                cooldownTimer = null;
+                btnSubmit.disabled = false;
+                btnText.textContent = 'Kirim Kode OTP';
+            } else {
+                btnText.textContent = 'Tunggu (' + remaining + 's)';
+            }
+        }, 1000);
+    }
 
     // Filter input: cegah karakter selain angka, +, spasi, strip saat mengetik
     phoneInput.addEventListener('input', function () {
         var raw = this.value;
-        // Bersihkan karakter aneh langsung jika bukan digit/+/- /spasi
         var filtered = raw.replace(/[^0-9+\-\s]/g, '');
         if (filtered !== raw) {
             this.value = filtered;
@@ -98,6 +119,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
     loginForm.addEventListener('submit', function (e) {
         e.preventDefault();
+
+        // Cegah double submission
+        if (isSubmitting) return;
 
         var rawValue = phoneInput.value.trim();
 
@@ -111,7 +135,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // 2. Validasi: Karakter tidak valid
         if (/[^0-9+\-\s]/.test(rawValue)) {
-            showAuthPopup('error', 'Format Tidak Valid', 'Masukkan nomor telepon dengan format yang benar.', 'Perbaiki', function() {
+            showAuthPopup('error', 'Format Tidak Valid', 'Silakan periksa kembali nomor WhatsApp yang Anda masukkan.', 'Perbaiki', function() {
                 phoneInput.focus();
             });
             return;
@@ -136,7 +160,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // Cek awalan nomor seluler Indonesia (wajib 8)
         if (!local.startsWith('8')) {
-            showAuthPopup('error', 'Format Tidak Valid', 'Masukkan nomor telepon dengan format yang benar (diawali angka 8).', 'Perbaiki', function() {
+            showAuthPopup('error', 'Format Tidak Valid', 'Silakan periksa kembali nomor WhatsApp yang Anda masukkan (diawali angka 8).', 'Perbaiki', function() {
                 phoneInput.focus();
             });
             return;
@@ -158,7 +182,8 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
 
-        // Form valid! Lakukan request AJAX ke backend
+        // Lock form submit
+        isSubmitting = true;
         btnSubmit.disabled = true;
         btnText.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Mengirim Kode OTP...';
 
@@ -181,20 +206,21 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         })
         .then(function (res) {
-            btnSubmit.disabled = false;
-            btnText.textContent = 'Kirim Kode OTP';
+            isSubmitting = false;
 
             if (!res.data) {
-                // Kondisi 10: Gangguan server
-                showAuthPopup('error', 'Gangguan Sistem', 'Terjadi kendala pada server. Silakan coba beberapa saat lagi.', 'Tutup');
+                btnSubmit.disabled = false;
+                btnText.textContent = 'Kirim Kode OTP';
+                showAuthPopup('error', 'Kendala Sistem', 'Terjadi kendala pada sistem. Silakan coba kembali beberapa saat lagi.', 'Tutup');
                 return;
             }
 
             var d = res.data;
 
             if (res.ok && d.status === 'success') {
+                btnText.textContent = 'Kirim Kode OTP';
                 // Kondisi 5: Kode OTP Berhasil Dikirim
-                showAuthPopup('success', d.title || 'Kode OTP Berhasil Dikirim', d.message || 'Kode OTP telah dikirim ke nomor WhatsApp Anda. Silakan periksa pesan masuk.', 'Lanjut Verifikasi', function () {
+                showAuthPopup('success', d.title || 'Kode OTP Berhasil Dikirim', d.message || 'Kode verifikasi berhasil dikirim ke nomor WhatsApp Anda.', 'Lanjut Verifikasi', function () {
                     window.location.href = d.redirect || '<?= site_url('account/verify') ?>';
                 });
 
@@ -203,32 +229,38 @@ document.addEventListener('DOMContentLoaded', function () {
                     window.location.href = d.redirect || '<?= site_url('account/verify') ?>';
                 }, 1800);
             } else {
-                // Tangani respons error terstruktur dari backend
-                var errorType = 'error';
-                var btnTitle = 'Perbaiki';
-
-                if (d.code === 'empty_phone' || d.code === 'phone_too_short' || d.code === 'phone_too_long' || d.code === 'cooldown') {
-                    errorType = 'warning';
-                } else if (d.code === 'otp_failed') {
-                    btnTitle = 'Coba Lagi';
+                // Tangani respons error terstruktur
+                if (d.code === 'cooldown') {
+                    startButtonCooldown(d.remaining || 60);
+                    showAuthPopup('warning', d.title || 'Mohon Tunggu', d.message || 'Silakan tunggu beberapa saat sebelum meminta kode OTP kembali.', 'Mengerti');
+                    return;
                 }
 
-                showAuthPopup(
-                    errorType,
-                    d.title || 'Gagal Mengirim OTP',
-                    d.message || 'Terjadi kesalahan saat mengirim kode OTP. Pastikan nomor terdaftar di WhatsApp atau coba lagi nanti.',
-                    btnTitle,
-                    function () {
+                btnSubmit.disabled = false;
+                btnText.textContent = 'Kirim Kode OTP';
+
+                if (d.code === 'rate_limit_exceeded') {
+                    showAuthPopup('warning', d.title || 'Batas Percobaan Terlampaui', d.message || 'Anda telah mencapai batas maksimal permintaan OTP. Silakan coba lagi dalam 1 jam.', 'Mengerti');
+                } else if (d.code === 'provider_error' || d.code === 'otp_failed') {
+                    showAuthPopup('error', d.title || 'Layanan WhatsApp Terkendala', d.message || 'Layanan pengiriman OTP sedang mengalami gangguan. Silakan coba kembali beberapa saat lagi.', 'Coba Lagi', function() {
                         phoneInput.focus();
-                    }
-                );
+                    });
+                } else if (d.code === 'empty_phone' || d.code === 'phone_too_short' || d.code === 'phone_too_long') {
+                    showAuthPopup('warning', d.title || 'Format Tidak Valid', d.message || 'Silakan periksa kembali nomor WhatsApp yang Anda masukkan.', 'Perbaiki', function() {
+                        phoneInput.focus();
+                    });
+                } else {
+                    showAuthPopup('error', d.title || 'Kendala Sistem', d.message || 'Terjadi kendala pada sistem. Silakan coba kembali.', 'Mengerti', function() {
+                        phoneInput.focus();
+                    });
+                }
             }
         })
         .catch(function (err) {
+            isSubmitting = false;
             btnSubmit.disabled = false;
             btnText.textContent = 'Kirim Kode OTP';
-            // Kondisi 10: Gangguan server / koneksi
-            showAuthPopup('error', 'Gangguan Sistem', 'Terjadi kendala pada server. Silakan coba beberapa saat lagi.', 'Tutup');
+            showAuthPopup('error', 'Kendala Sistem', 'Terjadi kendala koneksi atau sistem. Silakan coba kembali beberapa saat lagi.', 'Tutup');
         });
     });
 });

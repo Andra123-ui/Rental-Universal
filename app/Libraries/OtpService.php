@@ -62,10 +62,11 @@ class OtpService
         $this->lastResponse = null;
 
         $config = config(\Config\Whatsapp::class);
+        $deviceId = (int) $config->deviceId;
 
-        if (empty($config->apiKey) || empty($config->gatewayUrl)) {
+        if (empty($config->apiKey) || empty($config->gatewayUrl) || $deviceId <= 0) {
             $this->lastError = 'Konfigurasi WhatsApp gateway belum lengkap di .env.';
-            log_message('error', 'OTP WhatsApp: whatsapp.gatewayUrl / whatsapp.apiKey belum diisi di .env.');
+            log_message('error', 'OTP WhatsApp: Konfigurasi gatewayUrl, apiKey, atau deviceId belum diisi di .env.');
             return false;
         }
 
@@ -79,7 +80,7 @@ class OtpService
 
         $payload = [
             'api_key'   => $config->apiKey,
-            'device_id' => (int) $config->deviceId,
+            'device_id' => (int) $deviceId,
             'to'        => ltrim($canonicalPhone, '+'),   // +62812... -> 62812...
             'type'      => 'text',
             'text'      => $message,

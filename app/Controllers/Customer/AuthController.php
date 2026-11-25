@@ -129,19 +129,20 @@ class AuthController extends BaseController
 
         // --- Rate limit per phone + IP ---
         if ($this->isRateLimited($phone, $ip)) {
+            $this->response->setHeader('Retry-After', '3600');
             if ($this->wantsJson()) {
                 return $this->jsonResponse([
                     'status'  => 'error',
-                    'code'    => 'server_error',
-                    'title'   => 'Gangguan Sistem',
-                    'message' => 'Terjadi kendala pada server atau batas percobaan terlampaui. Silakan coba beberapa saat lagi.',
+                    'code'    => 'rate_limit_exceeded',
+                    'title'   => 'Batas Percobaan Terlampaui',
+                    'message' => 'Anda telah mencapai batas maksimal permintaan OTP. Silakan tunggu beberapa saat atau coba lagi dalam 1 jam.',
                 ], 429);
             }
 
             return redirect()->back()->withInput()->with('popup', [
-                'type'    => 'error',
-                'title'   => 'Gangguan Sistem',
-                'message' => 'Terjadi kendala pada server atau batas percobaan terlampaui. Silakan coba beberapa saat lagi.',
+                'type'    => 'warning',
+                'title'   => 'Batas Percobaan Terlampaui',
+                'message' => 'Anda telah mencapai batas maksimal permintaan OTP. Silakan tunggu beberapa saat atau coba lagi dalam 1 jam.',
             ]);
         }
 
@@ -158,12 +159,14 @@ class AuthController extends BaseController
                 if ($remaining > 60) $remaining = 60;
                 if ($remaining < 1) $remaining = 1;
 
+                $this->response->setHeader('Retry-After', (string) $remaining);
+
                 if ($this->wantsJson()) {
                     return $this->jsonResponse([
                         'status'    => 'error',
                         'code'      => 'cooldown',
                         'title'     => 'Mohon Tunggu',
-                        'message'   => "Kode OTP baru saja dikirim. Silakan tunggu {$remaining} detik sebelum meminta kode baru.",
+                        'message'   => "Silakan tunggu {$remaining} detik sebelum meminta kode OTP kembali.",
                         'remaining' => $remaining,
                     ], 429);
                 }
@@ -196,7 +199,7 @@ class AuthController extends BaseController
         $code = $this->otpService->generateCode();
         $codeHash = $this->otpService->hashCode($code);
 
-        $this->otpModel->insert([
+        $otpId = $this->otpModel->insert([
             'customer_account_id' => $account['id'],
             'phone'               => $phone,
             'purpose'             => CustomerLoginOtpModel::PURPOSE_LOGIN,
@@ -207,29 +210,34 @@ class AuthController extends BaseController
             'status'              => CustomerLoginOtpModel::STATUS_PENDING,
             'requested_ip'        => $ip,
             'user_agent'          => $userAgent,
-        ]);
+        ], true);
 
         // Kirim OTP melalui WhatsApp Gateway
         $sent = $this->otpService->sendViaWhatsapp($phone, $code);
 
         if (!$sent) {
+            // Tandai FAILED agar tidak mengunci user dengan cooldown atau menghabiskan kuota rate limit
+            if ($otpId) {
+                $this->otpModel->markFailed((int) $otpId);
+            }
+
             $lastErr = $this->otpService->getLastError() ?? 'Unknown error';
             log_message('error', "Gagal mengirim OTP WhatsApp ke {$phone}: {$lastErr}");
 
             if ($this->wantsJson()) {
                 return $this->jsonResponse([
                     'status'  => 'error',
-                    'code'    => 'otp_failed',
-                    'title'   => 'Gagal Mengirim OTP',
-                    'message' => 'Terjadi kesalahan saat mengirim kode OTP. Pastikan nomor terdaftar di WhatsApp atau coba lagi nanti.',
+                    'code'    => 'provider_error',
+                    'title'   => 'Layanan WhatsApp Terkendala',
+                    'message' => 'Layanan pengiriman OTP sedang mengalami gangguan. Silakan coba kembali beberapa saat lagi.',
                     'debug'   => ENVIRONMENT !== 'production' ? $lastErr : null,
-                ], 500);
+                ], 503);
             }
 
             return redirect()->back()->withInput()->with('popup', [
                 'type'    => 'error',
-                'title'   => 'Gagal Mengirim OTP',
-                'message' => 'Terjadi kesalahan saat mengirim kode OTP. Pastikan nomor terdaftar di WhatsApp atau coba lagi nanti.',
+                'title'   => 'Layanan WhatsApp Terkendala',
+                'message' => 'Layanan pengiriman OTP sedang mengalami gangguan. Silakan coba kembali beberapa saat lagi.',
             ]);
         }
 
@@ -494,7 +502,9 @@ class AuthController extends BaseController
             'failed_attempts'   => 0,
         ]);
 
-        session()->regenerate(true);
+        if (session_status() === PHP_SESSION_ACTIVE && !empty(session_id())) {
+            session()->regenerate(true);
+        }
 
         session()->set([
             'customer_logged_in'  => true,
@@ -561,12 +571,13 @@ class AuthController extends BaseController
         session()->set('customer_login_otp_display_expires_at', date('Y-m-d H:i:s', time() + OtpService::OTP_TTL_SECONDS));
 
         if ($this->isRateLimited($phone, $ip)) {
+            $this->response->setHeader('Retry-After', '3600');
             if ($this->wantsJson()) {
                 return $this->jsonResponse([
                     'status'  => 'error',
-                    'code'    => 'server_error',
-                    'title'   => 'Gangguan Sistem',
-                    'message' => 'Terjadi kendala pada server atau limit tercapai. Silakan coba beberapa saat lagi.',
+                    'code'    => 'rate_limit_exceeded',
+                    'title'   => 'Batas Percobaan Terlampaui',
+                    'message' => 'Anda telah mencapai batas maksimal permintaan OTP. Silakan tunggu beberapa saat atau coba lagi dalam 1 jam.',
                 ], 429);
             }
 
@@ -585,6 +596,8 @@ class AuthController extends BaseController
                 // PENGAMAN: Maksimal 60 detik, minimal 1 detik
                 if ($remaining > 60) $remaining = 60;
                 if ($remaining < 1) $remaining = 1;
+
+                $this->response->setHeader('Retry-After', (string) $remaining);
 
                 if ($this->wantsJson()) {
                     return $this->jsonResponse([
@@ -622,7 +635,7 @@ class AuthController extends BaseController
         $code = $this->otpService->generateCode();
         $codeHash = $this->otpService->hashCode($code);
 
-        $this->otpModel->insert([
+        $otpId = $this->otpModel->insert([
             'customer_account_id' => $accountId,
             'phone'               => $phone,
             'purpose'             => CustomerLoginOtpModel::PURPOSE_LOGIN,
@@ -633,28 +646,32 @@ class AuthController extends BaseController
             'status'              => CustomerLoginOtpModel::STATUS_PENDING,
             'requested_ip'        => $ip,
             'user_agent'          => $userAgent,
-        ]);
+        ], true);
 
         $sent = $this->otpService->sendViaWhatsapp($phone, $code);
 
         if (!$sent) {
+            if ($otpId) {
+                $this->otpModel->markFailed((int) $otpId);
+            }
+
             $lastErr = $this->otpService->getLastError() ?? 'Unknown error';
             log_message('error', "Gagal mengirim ulang OTP WhatsApp ke {$phone}: {$lastErr}");
 
             if ($this->wantsJson()) {
                 return $this->jsonResponse([
                     'status'  => 'error',
-                    'code'    => 'otp_failed',
-                    'title'   => 'Gagal Mengirim OTP',
-                    'message' => 'Terjadi kesalahan saat mengirim kode OTP. Pastikan nomor terdaftar di WhatsApp atau coba lagi nanti.',
+                    'code'    => 'provider_error',
+                    'title'   => 'Layanan WhatsApp Terkendala',
+                    'message' => 'Layanan pengiriman OTP sedang mengalami gangguan. Silakan coba kembali beberapa saat lagi.',
                     'debug'   => ENVIRONMENT !== 'production' ? $lastErr : null,
-                ], 500);
+                ], 503);
             }
 
             return redirect()->to(site_url('account/verify'))->with('popup', [
                 'type'    => 'error',
-                'title'   => 'Gagal Mengirim OTP',
-                'message' => 'Terjadi kesalahan saat mengirim kode OTP. Pastikan nomor terdaftar di WhatsApp atau coba lagi nanti.',
+                'title'   => 'Layanan WhatsApp Terkendala',
+                'message' => 'Layanan pengiriman OTP sedang mengalami gangguan. Silakan coba kembali beberapa saat lagi.',
             ]);
         }
 
@@ -707,7 +724,9 @@ class AuthController extends BaseController
         }
 
         session()->remove(['customer_logged_in', 'customer_id', 'customer_account_id']);
-        session()->regenerate(true);
+        if (session_status() === PHP_SESSION_ACTIVE && !empty(session_id())) {
+            session()->regenerate(true);
+        }
 
         $returnUrl = $this->request->getGet('return_url');
         if ($returnUrl !== null && $this->isSafeReturnUrl($returnUrl)) {
@@ -873,7 +892,9 @@ class AuthController extends BaseController
             'failed_attempts'   => 0,
         ]);
 
-        session()->regenerate(true);
+        if (session_status() === PHP_SESSION_ACTIVE && !empty(session_id())) {
+            session()->regenerate(true);
+        }
 
         session()->set([
             'customer_logged_in'  => true,

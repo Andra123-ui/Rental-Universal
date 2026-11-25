@@ -222,14 +222,17 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     // 4. Submit Verifikasi OTP (AJAX)
+    var isVerifying = false;
     verifyForm.addEventListener('submit', function (e) {
         e.preventDefault();
+
+        if (isVerifying) return;
 
         var code = syncHiddenCode();
 
         // Cek kedaluwarsa visual
         if (countdownEl.textContent === 'Kedaluwarsa') {
-            showAuthPopup('warning', 'Kode OTP Kedaluwarsa', 'Kode verifikasi telah habis masa berlakunya. Silakan minta kode baru.', 'Kirim Ulang', function () {
+            showAuthPopup('warning', 'Kode OTP Kedaluwarsa', 'Kode OTP telah kedaluwarsa. Silakan minta kode baru.', 'Kirim Ulang', function () {
                 if (!btnResend.disabled) {
                     btnResend.click();
                 }
@@ -240,12 +243,13 @@ document.addEventListener('DOMContentLoaded', function () {
         // Kondisi 7: Kode belum 6 digit atau bukan angka
         if (code.length !== 6 || !/^\d{6}$/.test(code)) {
             digitBoxes.forEach(function (box) { box.classList.add('is-invalid'); });
-            showAuthPopup('error', 'Kode OTP Tidak Sesuai', 'Kode yang Anda masukkan salah. Silakan periksa kembali.', 'Perbaiki', function () {
+            showAuthPopup('error', 'Kode OTP Tidak Sesuai', 'Kode verifikasi tidak sesuai. Silakan periksa kembali.', 'Perbaiki', function () {
                 digitBoxes[0].focus();
             });
             return;
         }
 
+        isVerifying = true;
         btnSubmit.disabled = true;
         btnText.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Memverifikasi...';
 
@@ -268,12 +272,12 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         })
         .then(function (res) {
+            isVerifying = false;
             btnSubmit.disabled = false;
             btnText.textContent = 'Verifikasi & Masuk';
 
             if (!res.data) {
-                // Kondisi 10: Gangguan server
-                showAuthPopup('error', 'Gangguan Sistem', 'Terjadi kendala pada server. Silakan coba beberapa saat lagi.', 'Tutup');
+                showAuthPopup('error', 'Kendala Sistem', 'Terjadi kendala pada server. Silakan coba beberapa saat lagi.', 'Tutup');
                 return;
             }
 
@@ -285,7 +289,6 @@ document.addEventListener('DOMContentLoaded', function () {
                     window.location.href = d.redirect || '<?= site_url('account') ?>';
                 });
 
-                // Auto redirect setelah 1.2 detik
                 setTimeout(function () {
                     window.location.href = d.redirect || '<?= site_url('account') ?>';
                 }, 1200);
@@ -293,19 +296,19 @@ document.addEventListener('DOMContentLoaded', function () {
                 digitBoxes.forEach(function (box) { box.classList.add('is-invalid'); });
 
                 if (d.code === 'otp_expired') {
-                    // Kondisi 8: Kode kedaluwarsa
-                    showAuthPopup('warning', d.title || 'Kode OTP Kedaluwarsa', d.message || 'Kode verifikasi telah habis masa berlakunya. Silakan minta kode baru.', 'Kirim Ulang', function () {
+                    showAuthPopup('warning', d.title || 'Kode OTP Kedaluwarsa', d.message || 'Kode OTP telah kedaluwarsa. Silakan minta kode baru.', 'Kirim Ulang', function () {
                         if (!btnResend.disabled) {
                             btnResend.click();
                         }
                     });
                 } else if (d.code === 'session_expired') {
-                    showAuthPopup('error', d.title || 'Sesi Berakhir', d.message, 'Ke Halaman Login', function () {
+                    showAuthPopup('error', d.title || 'Sesi Berakhir', d.message || 'Sesi verifikasi telah berakhir. Silakan login kembali.', 'Ke Halaman Login', function () {
                         window.location.href = d.redirect || '<?= site_url('account/login') ?>';
                     });
+                } else if (d.code === 'account_suspended') {
+                    showAuthPopup('error', d.title || 'Akun Dinonaktifkan', d.message || 'Akun Anda sedang tidak dapat digunakan. Hubungi bantuan pelanggan.', 'Tutup');
                 } else {
-                    // Kondisi 7: Kode salah
-                    showAuthPopup('error', d.title || 'Kode OTP Tidak Sesuai', d.message || 'Kode yang Anda masukkan salah. Silakan periksa kembali.', 'Perbaiki', function () {
+                    showAuthPopup('error', d.title || 'Kode OTP Tidak Sesuai', d.message || 'Kode verifikasi tidak sesuai. Silakan periksa kembali.', 'Perbaiki', function () {
                         digitBoxes.forEach(function (b) { b.value = ''; });
                         digitBoxes[0].focus();
                         syncHiddenCode();
@@ -314,10 +317,10 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         })
         .catch(function (err) {
+            isVerifying = false;
             btnSubmit.disabled = false;
             btnText.textContent = 'Verifikasi & Masuk';
-            // Kondisi 10: Gangguan sistem
-            showAuthPopup('error', 'Gangguan Sistem', 'Terjadi kendala pada server. Silakan coba beberapa saat lagi.', 'Tutup');
+            showAuthPopup('error', 'Kendala Sistem', 'Terjadi kendala pada sistem. Silakan coba beberapa saat lagi.', 'Tutup');
         });
     });
 
@@ -351,15 +354,14 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!res.data) {
                 btnResend.disabled = false;
                 resendText.innerHTML = 'Kirim Ulang Kode';
-                showAuthPopup('error', 'Gangguan Sistem', 'Terjadi kendala pada server. Silakan coba beberapa saat lagi.', 'Tutup');
+                showAuthPopup('error', 'Kendala Sistem', 'Terjadi kendala pada server. Silakan coba beberapa saat lagi.', 'Tutup');
                 return;
             }
 
             var d = res.data;
 
             if (res.ok && d.status === 'success') {
-                // Kondisi 5: Kode OTP Berhasil Dikirim
-                showAuthPopup('success', d.title || 'Kode OTP Berhasil Dikirim', d.message || 'Kode OTP telah dikirim ke nomor WhatsApp Anda. Silakan periksa pesan masuk.', 'Mengerti');
+                showAuthPopup('success', d.title || 'Kode OTP Berhasil Dikirim', d.message || 'Kode verifikasi berhasil dikirim ke nomor WhatsApp Anda.', 'Mengerti');
 
                 // Reset timer kedaluwarsa 5 menit
                 expiresAtDate = new Date(Date.now() + ((d.expires_in || 300) * 1000));
@@ -377,17 +379,28 @@ document.addEventListener('DOMContentLoaded', function () {
                 digitBoxes[0].focus();
                 syncHiddenCode();
             } else {
+                if (d.code === 'cooldown') {
+                    startCooldownTimer(d.remaining || 60);
+                    showAuthPopup('warning', d.title || 'Mohon Tunggu', d.message || 'Silakan tunggu beberapa saat sebelum meminta kode OTP kembali.', 'Mengerti');
+                    return;
+                }
+
                 btnResend.disabled = false;
                 resendText.innerHTML = 'Kirim Ulang Kode';
 
-                // Kondisi 6: Gagal mengirim OTP
-                showAuthPopup('error', d.title || 'Gagal Mengirim OTP', d.message || 'Terjadi kesalahan saat mengirim kode OTP. Pastikan nomor terdaftar di WhatsApp atau coba lagi nanti.', 'Coba Lagi');
+                if (d.code === 'rate_limit_exceeded') {
+                    showAuthPopup('warning', d.title || 'Batas Percobaan Terlampaui', d.message || 'Anda telah mencapai batas maksimal permintaan OTP. Silakan coba lagi dalam 1 jam.', 'Mengerti');
+                } else if (d.code === 'provider_error' || d.code === 'otp_failed') {
+                    showAuthPopup('error', d.title || 'Layanan WhatsApp Terkendala', d.message || 'Layanan pengiriman OTP sedang mengalami gangguan. Silakan coba kembali beberapa saat lagi.', 'Coba Lagi');
+                } else {
+                    showAuthPopup('error', d.title || 'Kendala Sistem', d.message || 'Terjadi kendala pada sistem. Silakan coba kembali.', 'Coba Lagi');
+                }
             }
         })
         .catch(function (err) {
             btnResend.disabled = false;
             resendText.innerHTML = 'Kirim Ulang Kode';
-            showAuthPopup('error', 'Gangguan Sistem', 'Terjadi kendala pada server. Silakan coba beberapa saat lagi.', 'Tutup');
+            showAuthPopup('error', 'Kendala Sistem', 'Terjadi kendala pada sistem. Silakan coba kembali beberapa saat lagi.', 'Tutup');
         });
     });
 });

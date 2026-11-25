@@ -14,16 +14,16 @@ class Home extends BaseController
         $categoryModel = new CategoryModel();
         $catalogModel = new CatalogItemModel();
         $mediaModel = new ItemMediaModel();
-        $branchModel = new BranchModel(); // Sekarang ini akan berfungsi
+        $branchModel = new BranchModel(); // Sekarang ini akan berfungsi 
 
         // 1. Tangkap parameter cabang dari URL (default: 'semua')
-        $selectedBranchSlug = $this->request->getGet('cabang') ?? 'semua';
+        $selectedBranchSlug = $this->request->getGet('cabang') ?? 'semua'; 
         $branchId = null;
 
         // 2. Cari ID Cabang jika bukan 'semua'
         if ($selectedBranchSlug !== 'semua') {
             // Menggunakan branch_code sebagai slug di URL
-            $branchData = $branchModel->where('branch_code', $selectedBranchSlug)->first();
+            $branchData = $branchModel->where('branch_code', $selectedBranchSlug)->first(); 
 
             if ($branchData) {
                 $branchId = $branchData['id'];

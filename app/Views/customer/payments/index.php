@@ -159,9 +159,53 @@
     <!-- TAB 2: PAYMENT HISTORY -->
     <div class="tab-pane fade <?= ($tab ?? 'outstanding') === 'history' ? 'show active' : '' ?>" id="history-pane" role="tabpanel">
         <div class="card-custom">
-            <div class="card-header d-flex align-items-center justify-content-between">
-                <span class="fw-bold">Riwayat Pembayaran & Kwitansi</span>
-                <span class="badge bg-light text-dark border"><?= count($history) ?> Transaksi</span>
+            <div class="card-header d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-2">
+                <div>
+                    <span class="fw-bold">Riwayat Pembayaran & Kwitansi</span>
+                    <span class="badge bg-light text-dark border ms-2"><?= count($history) ?> Transaksi</span>
+                </div>
+
+                <!-- Form Pencarian Nomor Invoice / Pembayaran -->
+                <form action="<?= site_url('account/payments') ?>" method="get" class="d-flex align-items-center gap-2">
+                    <input type="hidden" name="tab" value="history">
+                    <?php if (!empty($statusFilter)): ?>
+                        <input type="hidden" name="status" value="<?= esc($statusFilter) ?>">
+                    <?php endif; ?>
+                    <div class="input-group input-group-sm">
+                        <input type="text" name="q" class="form-control" placeholder="Cari invoice / no. bayar..." value="<?= esc($search ?? '') ?>">
+                        <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-search"></i></button>
+                    </div>
+                    <?php if (!empty($search)): ?>
+                        <a href="<?= site_url('account/payments?tab=history' . (!empty($statusFilter) ? '&status=' . urlencode($statusFilter) : '')) ?>" class="btn btn-sm btn-outline-danger" title="Reset Pencarian">
+                            <i class="bi bi-x-lg"></i>
+                        </a>
+                    <?php endif; ?>
+                </form>
+            </div>
+
+            <!-- Filter Status Pembayaran Sesuai Section 12 -->
+            <div class="p-3 border-bottom bg-light-subtle d-flex flex-wrap gap-2 align-items-center">
+                <span class="small text-muted fw-semibold me-1"><i class="bi bi-funnel me-1"></i>Filter Status:</span>
+                <a href="<?= site_url('account/payments?tab=history' . (!empty($search) ? '&q=' . urlencode($search) : '')) ?>"
+                   class="btn btn-sm <?= empty($statusFilter) ? 'btn-primary' : 'btn-outline-secondary bg-white' ?>">
+                   Semua
+                </a>
+                <a href="<?= site_url('account/payments?tab=history&status=PENDING' . (!empty($search) ? '&q=' . urlencode($search) : '')) ?>"
+                   class="btn btn-sm <?= ($statusFilter === 'PENDING') ? 'btn-warning text-dark fw-bold' : 'btn-outline-secondary bg-white' ?>">
+                   Menunggu
+                </a>
+                <a href="<?= site_url('account/payments?tab=history&status=PAID' . (!empty($search) ? '&q=' . urlencode($search) : '')) ?>"
+                   class="btn btn-sm <?= ($statusFilter === 'PAID') ? 'btn-success text-white fw-bold' : 'btn-outline-secondary bg-white' ?>">
+                   Berhasil
+                </a>
+                <a href="<?= site_url('account/payments?tab=history&status=FAILED' . (!empty($search) ? '&q=' . urlencode($search) : '')) ?>"
+                   class="btn btn-sm <?= ($statusFilter === 'FAILED') ? 'btn-danger text-white fw-bold' : 'btn-outline-secondary bg-white' ?>">
+                   Gagal
+                </a>
+                <a href="<?= site_url('account/payments?tab=history&status=EXPIRED' . (!empty($search) ? '&q=' . urlencode($search) : '')) ?>"
+                   class="btn btn-sm <?= ($statusFilter === 'EXPIRED') ? 'btn-secondary text-white fw-bold' : 'btn-outline-secondary bg-white' ?>">
+                   Kedaluwarsa
+                </a>
             </div>
             <div class="table-responsive">
                 <?php if (!empty($history)): ?>

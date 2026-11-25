@@ -35,6 +35,7 @@ class Payments extends BaseCustomerController
 
         $tab = $this->request->getGet('tab') ?? 'outstanding';
         $statusFilter = $this->request->getGet('status');
+        $search = trim((string) $this->request->getGet('q'));
 
         // 1. Tagihan Tertunda (Outstanding Bookings dengan balance_due > 0)
         $outstanding = $this->bookingModel
@@ -49,15 +50,11 @@ class Payments extends BaseCustomerController
             $totalOutstanding += (float) $o['balance_due'];
         }
 
-        // 2. Riwayat Pembayaran (dari tabel payments)
-        $history = $this->paymentModel->getPaymentsByCustomer($customerId, $statusFilter);
-
-        // Jika customer punya booking CONFIRMED/PAID tapi belum ada row di payments (karena pembayaran simulasi sebelumnya),
-        // sinkronkan agar customer dapat melihat kwitansi resmi di portal
+        // Sinkronkan booking berstatus PAID yang belum ada di tabel payments
         $this->syncPaidBookingsToPayments($customerId);
 
-        // Refresh riwayat setelah sinkronisasi
-        $history = $this->paymentModel->getPaymentsByCustomer($customerId, $statusFilter);
+        // 2. Riwayat Pembayaran (dari tabel payments) dengan status filter & pencarian
+        $history = $this->paymentModel->getPaymentsByCustomer($customerId, $statusFilter, 0, 0, $search);
 
         return $this->renderCustomerView('customer/payments/index', [
             'activeNav'        => 'payments',
@@ -69,6 +66,7 @@ class Payments extends BaseCustomerController
             'history'          => $history,
             'tab'              => $tab,
             'statusFilter'     => $statusFilter,
+            'search'           => $search,
         ]);
     }
 
