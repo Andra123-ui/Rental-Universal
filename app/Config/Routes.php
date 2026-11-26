@@ -170,6 +170,7 @@ $routes->group('backoffice', ['namespace' => 'App\Controllers\Backoffice'], stat
     $routes->get('/', 'AuthController::login');
     $routes->post('login', 'AuthController::attempt');
     $routes->post('logout', 'AuthController::logout');
+    $routes->get('forgot-password', 'AuthController::forgotPassword');
 
     $routes->get('dashboard', 'DashboardController::index', ['filter' => 'backofficeAuth']);
 
@@ -284,6 +285,87 @@ $routes->group('backoffice', ['namespace' => 'App\Controllers\Backoffice'], stat
         $routes->post('(:segment)/note', 'CustomerController::addNote/$1', $manage);
         $routes->post('(:segment)/document', 'CustomerController::addDocument/$1', $manage);
     });
+
+        // =====================================================
+    // RES-01 / RES-02: Resource
+    // =====================================================
+    $routes->group('resources', static function ($routes) {
+        $view   = ['filter' => 'backofficeAuth:resource.view,resource.manage,product.view,product.manage'];
+        $manage = ['filter' => 'backofficeAuth:resource.manage,product.manage'];
+
+        $routes->get('/', 'ResourceController::index', $view);
+        $routes->get('baru', 'ResourceController::create', $manage);
+        $routes->post('simpan', 'ResourceController::store', $manage);
+        $routes->get('ubah/(:segment)', 'ResourceController::edit/$1', $manage);
+        $routes->post('ubah/(:segment)', 'ResourceController::update/$1', $manage);
+        $routes->post('status/(:segment)', 'ResourceController::status/$1', $manage);
+        $routes->post('hapus/(:segment)', 'ResourceController::delete/$1', $manage);
+
+        $routes->get('(:segment)', 'ResourceController::show/$1', $view);
+        $routes->post('(:segment)/maintenance', 'ResourceController::addMaintenance/$1', $manage);
+        $routes->post('(:segment)/maintenance/(:segment)/status', 'ResourceController::maintenanceStatus/$1/$2', $manage);
+    });
+
+    // =====================================================
+    // PKG-01: Package Builder
+    // =====================================================
+    $routes->group('packages', static function ($routes) {
+        $view   = ['filter' => 'backofficeAuth:product.view,product.manage'];
+        $manage = ['filter' => 'backofficeAuth:product.manage'];
+
+        $routes->get('/', 'PackageController::index', $view);
+        $routes->get('(:segment)', 'PackageController::show/$1', $view);
+        $routes->post('(:segment)/komponen', 'PackageController::addComponent/$1', $manage);
+        $routes->post('(:segment)/simpan', 'PackageController::save/$1', $manage);
+        $routes->post('(:segment)/komponen/(:segment)/hapus', 'PackageController::removeComponent/$1/$2', $manage);
+    });
+
+    // =====================================================
+    // PRICE-01: Aturan Harga
+    // =====================================================
+    $routes->group('pricing-rules', static function ($routes) {
+        $view   = ['filter' => 'backofficeAuth:pricing.manage,product.view,product.manage'];
+        $manage = ['filter' => 'backofficeAuth:pricing.manage,product.manage'];
+
+        $routes->get('/', 'PricingRuleController::index', $view);
+        $routes->get('baru', 'PricingRuleController::create', $manage);
+        $routes->post('simpan', 'PricingRuleController::store', $manage);
+        $routes->get('ubah/(:segment)', 'PricingRuleController::edit/$1', $manage);
+        $routes->post('ubah/(:segment)', 'PricingRuleController::update/$1', $manage);
+        $routes->post('toggle/(:segment)', 'PricingRuleController::toggle/$1', $manage);
+        $routes->post('hapus/(:segment)', 'PricingRuleController::delete/$1', $manage);
+    });
+
+    // =====================================================
+    // AVL-01: Aturan Ketersediaan
+    // =====================================================
+    $routes->group('availability-rules', static function ($routes) {
+        $view   = ['filter' => 'backofficeAuth:availability.manage,product.view,product.manage'];
+        $manage = ['filter' => 'backofficeAuth:availability.manage,product.manage'];
+
+        $routes->get('/', 'AvailabilityRuleController::index', $view);
+        $routes->get('baru', 'AvailabilityRuleController::create', $manage);
+        $routes->post('simpan', 'AvailabilityRuleController::store', $manage);
+        $routes->post('salin', 'AvailabilityRuleController::copy', $manage);
+        $routes->get('ubah/(:segment)', 'AvailabilityRuleController::edit/$1', $manage);
+        $routes->post('ubah/(:segment)', 'AvailabilityRuleController::update/$1', $manage);
+        $routes->post('hapus/(:segment)', 'AvailabilityRuleController::delete/$1', $manage);
+    });
+
+    // =====================================================
+    // BLK-01: Blackout / Blokir Jadwal
+    // =====================================================
+    $routes->group('blackouts', static function ($routes) {
+        $view   = ['filter' => 'backofficeAuth:blackout.manage,booking.view,booking.manage'];
+        $manage = ['filter' => 'backofficeAuth:blackout.manage,booking.manage'];
+
+        $routes->get('/', 'BlackoutController::index', $view);
+        $routes->get('baru', 'BlackoutController::create', $manage);
+        $routes->post('simpan', 'BlackoutController::store', $manage);
+        $routes->post('batal/(:segment)', 'BlackoutController::cancel/$1', $manage);
+        $routes->post('aktifkan/(:segment)', 'BlackoutController::reactivate/$1', $manage);
+    });
+
 
         // =====================================================
     // DOC-01: Dokumen

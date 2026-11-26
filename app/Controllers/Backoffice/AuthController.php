@@ -3,6 +3,7 @@
 namespace App\Controllers\Backoffice;
 
 use App\Controllers\BaseController;
+use App\Libraries\BackofficeRememberMe;
 
 class AuthController extends BaseController
 {
@@ -21,7 +22,14 @@ class AuthController extends BaseController
             return redirect()->to(site_url('backoffice/dashboard'));
         }
 
-        return view('backoffice/login');
+        $rememberMe = new BackofficeRememberMe();
+        if ($rememberMe->restore($this->request)) {
+            return redirect()->to(site_url('backoffice/dashboard'));
+        }
+
+        return view('backoffice/login', [
+            'rememberedUsername' => $rememberMe->getRememberedUsername($this->request),
+        ]);
     }
 
     /**
@@ -44,6 +52,12 @@ class AuthController extends BaseController
         $remember  = $this->request->getPost('remember') ? true : false;
         $ip        = $this->request->getIPAddress();
         $userAgent = (string) $this->request->getUserAgent();
+        $rememberMe = new BackofficeRememberMe();
+        if ($remember) {
+            $rememberMe->rememberUsername($username, $this->request);
+        } else {
+            $rememberMe->forgetUsername($this->request);
+        }
 
         // 2. Rate Limiting (Anti Brute Force)
         $throttler = service('throttler');
@@ -106,6 +120,12 @@ class AuthController extends BaseController
             'admin_branch_id' => $user['branch_id'] ? (int) $user['branch_id'] : null,
         ]);
 
+        if ($remember) {
+            $rememberMe->remember((int) $user['id'], $this->request);
+        } else {
+            $rememberMe->forget($this->request);
+        }
+
         // 8. Log Sukses
         $this->log((int) $user['id'], 'ADMIN_LOGIN_SUCCESS', 'Login backoffice berhasil', $ip, $userAgent);
 
@@ -119,6 +139,8 @@ class AuthController extends BaseController
     public function logout()
     {
         $userId = session()->get('admin_id');
+        (new BackofficeRememberMe())->forget($this->request);
+
         if ($userId) {
             $this->log((int) $userId, 'ADMIN_LOGOUT', 'Logout backoffice',
                 $this->request->getIPAddress(), (string) $this->request->getUserAgent());
@@ -135,7 +157,8 @@ class AuthController extends BaseController
      */
     public function forgotPassword()
     {
-        return redirect()->to(site_url('backoffice'))->with('error', 'Fitur lupa password belum tersedia. Hubungi Administrator.');
+        return redirect()->to(site_url('backoffice'))
+            ->with('info', 'Untuk mengatur ulang password, silakan hubungi Administrator atau Owner.');
     }
 
     private function log(?int $userId, string $event, string $desc, string $ip, string $ua): void

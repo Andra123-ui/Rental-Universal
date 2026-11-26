@@ -2,6 +2,7 @@
 
 namespace App\Filters;
 
+use App\Libraries\BackofficeRememberMe;
 use CodeIgniter\Filters\FilterInterface;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -12,6 +13,10 @@ class BackofficeAuth implements FilterInterface
     {
         helper('backoffice');
         $session = session();
+
+        if (!$session->get('admin_logged_in')) {
+            (new BackofficeRememberMe())->restore($request);
+        }
 
         if (!$session->get('admin_logged_in')) {
             return redirect()->to(site_url('backoffice'))

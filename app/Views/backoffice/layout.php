@@ -1148,6 +1148,25 @@
         <?php if (admin_can('jenis.manage')): ?>
         <a href="<?= site_url('backoffice/jenis') ?>" class="<?= $nav === 'jenis' ? 'active' : '' ?>">Jenis</a>
         <?php endif; ?>
+        <?php if (admin_can('resource.view') || admin_can('resource.manage') || admin_can('product.view') || admin_can('product.manage')): ?>
+        <a href="<?= site_url('backoffice/resources') ?>"
+            class="<?= $nav === 'resource' ? 'active' : '' ?>">Resource</a>
+        <?php endif; ?>
+        <?php if (admin_can('product.view') || admin_can('product.manage')): ?>
+        <a href="<?= site_url('backoffice/packages') ?>" class="<?= $nav === 'paket' ? 'active' : '' ?>">Paket</a>
+        <?php endif; ?>
+        <?php if (admin_can('pricing.manage') || admin_can('product.view') || admin_can('product.manage')): ?>
+        <a href="<?= site_url('backoffice/pricing-rules') ?>" class="<?= $nav === 'harga' ? 'active' : '' ?>">Aturan
+            Harga</a>
+        <?php endif; ?>
+        <?php if (admin_can('availability.manage') || admin_can('product.view') || admin_can('product.manage')): ?>
+        <a href="<?= site_url('backoffice/availability-rules') ?>"
+            class="<?= $nav === 'ketersediaan' ? 'active' : '' ?>">Ketersediaan</a>
+        <?php endif; ?>
+        <?php if (admin_can('blackout.manage') || admin_can('booking.view') || admin_can('booking.manage')): ?>
+        <a href="<?= site_url('backoffice/blackouts') ?>"
+            class="<?= $nav === 'blackout' ? 'active' : '' ?>">Blackout</a>
+        <?php endif; ?>
         <?php if (admin_can('customer.verify')): ?>
         <a href="<?= site_url('backoffice/verifikasi-identitas') ?>"
             class="<?= $nav === 'verifikasi' ? 'active' : '' ?>">Verifikasi Identitas</a>
