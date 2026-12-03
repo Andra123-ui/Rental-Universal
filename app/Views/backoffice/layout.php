@@ -1135,6 +1135,24 @@
         <a href="<?= site_url('backoffice/bookings') ?>" class="<?= $nav === 'booking' ? 'active' : '' ?>">Booking</a>
         <a href="<?= site_url('backoffice/calendar') ?>" class="<?= $nav === 'calendar' ? 'active' : '' ?>">Kalender</a>
         <?php endif; ?>
+        <?php if (admin_can('booking.view') || admin_can('payment.verify') || admin_can('payment.refund') || admin_can('booking.manage')): ?>
+        <div class="nav-label">Keuangan</div>
+        <a href="<?= site_url('backoffice/payments') ?>" class="<?= $nav === 'finance-payments' ? 'active' : '' ?>">Pembayaran</a>
+        <a href="<?= site_url('backoffice/deposits') ?>" class="<?= $nav === 'finance-deposits' ? 'active' : '' ?>">Deposit</a>
+        <a href="<?= site_url('backoffice/charges') ?>" class="<?= $nav === 'finance-charges' ? 'active' : '' ?>">Biaya tambahan</a>
+        <?php endif; ?>
+        <?php if (admin_can('booking.view') || admin_can('booking.manage') || admin_can('resource.view') || admin_can('resource.manage')
+               || admin_can('product.view') || admin_can('product.manage')): ?>
+        <div class="nav-label">Operasional</div>
+        <?php if (admin_can('booking.view') || admin_can('booking.manage')): ?>
+        <a href="<?= site_url('backoffice/assignments') ?>" class="<?= $nav === 'ops-assignments' ? 'active' : '' ?>">Assignment</a>
+        <a href="<?= site_url('backoffice/handovers') ?>" class="<?= $nav === 'ops-handovers' ? 'active' : '' ?>">Serah terima</a>
+        <a href="<?= site_url('backoffice/damages') ?>" class="<?= $nav === 'ops-damages' ? 'active' : '' ?>">Kerusakan / kehilangan</a>
+        <?php endif; ?>
+        <?php if (admin_can('resource.view') || admin_can('resource.manage') || admin_can('product.view') || admin_can('product.manage')): ?>
+        <a href="<?= site_url('backoffice/maintenance') ?>" class="<?= $nav === 'ops-maintenance' ? 'active' : '' ?>">Maintenance</a>
+        <?php endif; ?>
+        <?php endif; ?>
         <?php if (admin_can('customer.view') || admin_can('customer.manage') || admin_can('customer.verify') || admin_can('booking.view')): ?>
         <a href="<?= site_url('backoffice/customers') ?>"
             class="<?= $nav === 'customer' ? 'active' : '' ?>">Customer</a>

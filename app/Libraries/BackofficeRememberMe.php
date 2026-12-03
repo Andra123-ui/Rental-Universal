@@ -68,11 +68,26 @@ class BackofficeRememberMe
         $token = bin2hex(random_bytes(32));
         $now   = time();
 
-        $this->db->table('user_remember_tokens')->insert([
+        $data = [
             'user_id'    => $userId,
             'token_hash' => hash('sha256', $token),
             'expires_at' => date('Y-m-d H:i:s', $now + self::TTL_SECONDS),
-        ]);
+        ];
+
+        if (method_exists($this->db, 'getFieldNames')) {
+            $fields = $this->db->getFieldNames('user_remember_tokens');
+            if (in_array('selector', $fields, true)) {
+                $data['selector'] = bin2hex(random_bytes(16));
+            }
+            if (in_array('ip_address', $fields, true)) {
+                $data['ip_address'] = $request->getIPAddress();
+            }
+            if (in_array('user_agent', $fields, true)) {
+                $data['user_agent'] = mb_substr((string) $request->getUserAgent(), 0, 500);
+            }
+        }
+
+        $this->db->table('user_remember_tokens')->insert($data);
 
         $this->setPersistentCookie(self::COOKIE_NAME, $token, $request);
     }

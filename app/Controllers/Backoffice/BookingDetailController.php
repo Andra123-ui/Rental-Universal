@@ -30,6 +30,7 @@ class BookingDetailController extends BaseController
 
     private $conn;
     private ?int $branchId = null;
+    private array $transactionUploads = [];
 
     // ===================================================================
     // GET /backoffice/bookings/{id}
@@ -314,6 +315,16 @@ class BookingDetailController extends BaseController
             return $this->gone();
         }
 
+        $returnUrl = null;
+        if ($this->request->getPost('return_to_payments') === '1') {
+            $returnUrl = site_url('backoffice/payments');
+        } elseif ($this->request->getPost('return_to_deposits') === '1') {
+            $returnUrl = site_url('backoffice/deposits');
+        } elseif ($this->request->getPost('return_to_payment_detail') === '1') {
+            $detailSeg = (string) $this->request->getPost('payment_detail_segment');
+            $returnUrl = $detailSeg !== '' ? site_url('backoffice/payments/' . rawurlencode($detailSeg)) : site_url('backoffice/payments');
+        }
+
         return $this->tx($seg, 'payments', function () use ($id) {
             $bk = $this->lock($id);
 
@@ -331,25 +342,59 @@ class BookingDetailController extends BaseController
             if ($dir === 'OUT' && !$this->may('payment.refund')) {
                 throw new \DomainException('Anda tidak punya izin membuat refund (payment.refund).');
             }
+            if ($dir === 'IN' && !admin_can('booking.manage')) {
+                throw new \DomainException('Anda tidak punya izin mencatat pembayaran masuk.');
+            }
 
             if ($dir === 'IN') {
                 if (in_array($bk['status'], self::CLOSED, true)) {
                     throw new \DomainException('Booking sudah ' . $bk['status'] . ', tidak bisa menerima pembayaran.');
                 }
+                $type = (string) $this->request->getPost('payment_type');
+                $type = isset(self::PAY_TYPES[$type]) ? $type : 'RENTAL';
                 if ($amount > (float) $bk['balance_due'] + 0.009) {
                     throw new \DomainException('Nominal melebihi sisa tagihan (Rp ' . number_format((float) $bk['balance_due'], 0, ',', '.') . ').');
                 }
-                $type = (string) $this->request->getPost('payment_type');
-                $type = isset(self::PAY_TYPES[$type]) ? $type : 'RENTAL';
+                if ($type === 'DEPOSIT') {
+                    $received = (float) ($this->conn->table('payments')->selectSum('amount', 'total')
+                        ->where('booking_id', $id)->where('payment_type', 'DEPOSIT')
+                        ->where('direction', 'IN')->where('status', 'PAID')->get()->getRow('total') ?? 0);
+                    $depositRemaining = max(0.0, (float) $bk['deposit_total'] - $received);
+                    if ($amount > $depositRemaining + 0.009) {
+                        throw new \DomainException('Nominal melebihi deposit yang masih harus diterima (Rp ' . number_format($depositRemaining, 0, ',', '.') . ').');
+                    }
+                }
             } else {
                 if ($bk['status'] === 'EXPIRED') {
                     throw new \DomainException('Booking EXPIRED tidak bisa direfund.');
                 }
-                if ($amount > (float) $bk['paid_total'] + 0.009) {
-                    throw new \DomainException('Refund melebihi total yang sudah dibayar (Rp ' . number_format((float) $bk['paid_total'], 0, ',', '.') . ').');
-                }
                 $rawType = (string) $this->request->getPost('payment_type');
                 $type    = ($rawType === 'DEPOSIT') ? 'DEPOSIT' : 'REFUND';
+                if ($type === 'DEPOSIT') {
+                    $received = (float) ($this->conn->table('payments')->selectSum('amount', 'total')
+                        ->where('booking_id', $id)->where('payment_type', 'DEPOSIT')
+                        ->where('direction', 'IN')->where('status', 'PAID')->get()->getRow('total') ?? 0);
+                    $alreadyReturned = (float) ($this->conn->table('payments')->selectSum('amount', 'total')
+                        ->where('booking_id', $id)->where('payment_type', 'DEPOSIT')
+                        ->where('direction', 'OUT')->where('status', 'PAID')->get()->getRow('total') ?? 0);
+                    $withheld = (float) ($this->conn->table('damages')->selectSum('charged_amount', 'total')
+                        ->where('booking_id', $id)->whereIn('status', ['CHARGED', 'INVOICED', 'PAID'])->get()->getRow('total') ?? 0);
+                    $depositRemaining = max(0.0, $received - $alreadyReturned - $withheld);
+                    if ($amount > $depositRemaining + 0.009) {
+                        throw new \DomainException('Refund melebihi saldo deposit yang tersedia (Rp ' . number_format($depositRemaining, 0, ',', '.') . ').');
+                    }
+                } else {
+                    $received = (float) ($this->conn->table('payments')->selectSum('amount', 'total')
+                        ->where('booking_id', $id)->where('direction', 'IN')->where('status', 'PAID')
+                        ->whereNotIn('payment_type', ['DEPOSIT'])->get()->getRow('total') ?? 0);
+                    $alreadyReturned = (float) ($this->conn->table('payments')->selectSum('amount', 'total')
+                        ->where('booking_id', $id)->where('direction', 'OUT')->where('status', 'PAID')
+                        ->whereNotIn('payment_type', ['DEPOSIT'])->get()->getRow('total') ?? 0);
+                    $refundRemaining = max(0.0, $received - $alreadyReturned);
+                    if ($amount > $refundRemaining + 0.009) {
+                        throw new \DomainException('Refund melebihi saldo pembayaran yang dapat dikembalikan (Rp ' . number_format($refundRemaining, 0, ',', '.') . ').');
+                    }
+                }
             }
 
             $this->money()->ensureLegacy($bk);
@@ -383,7 +428,7 @@ class BookingDetailController extends BaseController
                 . ($type === 'DEPOSIT' ? ' — Deposit' : ''));
 
             return "{$label} Rp " . number_format($amount, 0, ',', '.') . ' dicatat.';
-        });
+        }, $returnUrl);
     }
 
     // POST /backoffice/bookings/{id}/payment/{pid}/verify
@@ -406,6 +451,10 @@ class BookingDetailController extends BaseController
         if (!$id || !$pid) {
             return $this->gone();
         }
+
+        $returnUrl = $this->request->getPost('return_to_payment_detail') === '1'
+            ? site_url('backoffice/payments/' . $pseg)
+            : ($this->request->getPost('return_to_payments') === '1' ? site_url('backoffice/payments') : null);
 
         return $this->tx($seg, 'payments', function () use ($id, $pid, $approve) {
             $bk = $this->lock($id);
@@ -436,7 +485,7 @@ class BookingDetailController extends BaseController
             $this->conn->table('payments')->where('id', $pay['id'])->update(['status' => 'FAILED']);
             $this->logActivity('BOOKING_PAYMENT', $id, 'payment_reject', "Tolak pembayaran {$pay['payment_no']} ({$bk['invoice_no']})");
             return "Pembayaran {$pay['payment_no']} ditolak.";
-        });
+        }, $returnUrl);
     }
 
     // ===================================================================
@@ -450,6 +499,7 @@ class BookingDetailController extends BaseController
             return $this->gone();
         }
 
+        $returnUrl = $this->request->getPost('return_to_charges') === '1' ? site_url('backoffice/charges') : null;
         return $this->tx($seg, 'charges', function () use ($id) {
             $bk = $this->lock($id);
 
@@ -461,6 +511,8 @@ class BookingDetailController extends BaseController
             $desc = $this->str('description', 255);
             $qty  = $this->num($this->request->getPost('quantity'));
             $unit = $this->num($this->request->getPost('unit_price'));
+            $itemSeg = (string) $this->request->getPost('booking_item_id');
+            $itemId = $itemSeg !== '' ? id_decode($itemSeg) : null;
 
             if (!isset(self::CHARGE_TYPES[$type])) {
                 throw new \DomainException('Pilih jenis biaya.');
@@ -471,12 +523,19 @@ class BookingDetailController extends BaseController
             if ($qty === null || $qty <= 0 || $qty > 100000 || $unit === null || $unit <= 0 || $unit > 999999999999) {
                 throw new \DomainException('Jumlah dan harga satuan harus lebih dari 0.');
             }
+            if ($itemSeg !== '') {
+                $item = $itemId ? $this->conn->table('booking_items')->where('id', (int) $itemId)
+                    ->where('booking_id', $id)->where('status !=', 'CANCELLED')->get()->getRowArray() : null;
+                if (!$item) {
+                    throw new \DomainException('Item booking tidak valid atau sudah dibatalkan.');
+                }
+            }
 
             $amount = round($qty * $unit, 2);
 
             $this->conn->table('booking_charges')->insert([
                 'booking_id'         => $id,
-                'booking_item_id'    => null,
+                'booking_item_id'    => $itemId ? (int) $itemId : null,
                 'charge_type'        => $type,
                 'description'        => $desc,
                 'quantity'           => $qty,
@@ -491,7 +550,7 @@ class BookingDetailController extends BaseController
                 "Tambah biaya {$type} Rp " . number_format($amount, 0, ',', '.') . " pada {$bk['invoice_no']}: {$desc}");
 
             return 'Biaya Rp ' . number_format($amount, 0, ',', '.') . ' ditambahkan.';
-        });
+        }, $returnUrl);
     }
 
     // POST /backoffice/bookings/{id}/charge/{cid}/void
@@ -504,6 +563,7 @@ class BookingDetailController extends BaseController
             return $this->gone();
         }
 
+        $returnUrl = $this->request->getPost('return_to_charges') === '1' ? site_url('backoffice/charges') : null;
         return $this->tx($seg, 'charges', function () use ($id, $cid) {
             $bk = $this->lock($id);
 
@@ -514,12 +574,17 @@ class BookingDetailController extends BaseController
             }
 
             $this->conn->table('booking_charges')->where('id', $ch['id'])->update(['status' => 'WAIVED']);
+            if (preg_match('/^\[DAMAGE:(\d+)\]\s*/', (string) $ch['description'], $match)) {
+                $this->conn->table('damages')->where('id', (int) $match[1])
+                    ->where('booking_id', $id)->where('status', 'INVOICED')
+                    ->update(['status' => 'RESOLVED', 'charged_amount' => 0, 'resolved_at' => date('Y-m-d H:i:s')]);
+            }
             $this->money()->recalc($id);
             $this->logActivity('BOOKING_CHARGE', $id, 'charge_void',
                 "Batalkan biaya Rp " . number_format((float) $ch['amount'], 0, ',', '.') . " pada {$bk['invoice_no']}: {$ch['description']}");
 
             return 'Biaya dibatalkan.';
-        });
+        }, $returnUrl);
     }
 
     // ===================================================================
@@ -542,33 +607,67 @@ class BookingDetailController extends BaseController
 
             $type   = (string) $this->request->getPost('assignment_type');
             $userId = (int) $this->request->getPost('user_id');
-            $start  = $this->parseDt($this->request->getPost('start_at'));
-            $end    = $this->parseDt($this->request->getPost('end_at'));
+            $resourceId = (int) $this->request->getPost('resource_id');
+            $start  = $this->parseDt($this->request->getPost('start_at')) ?? $this->storedDt($bk['start_at'] ?? null);
+            $end    = $this->parseDt($this->request->getPost('end_at')) ?? $this->storedDt($bk['end_at'] ?? null);
 
             if (!isset(self::ASSIGN_TYPES[$type])) {
                 throw new \DomainException('Pilih jenis tugas.');
             }
-            if ($start && $end && $end < $start) {
-                throw new \DomainException('Waktu selesai tidak boleh sebelum waktu mulai.');
+            if (($userId > 0) === ($resourceId > 0)) {
+                throw new \DomainException('Pilih tepat satu petugas atau resource person.');
+            }
+            if (!$start || !$end || $end <= $start) {
+                throw new \DomainException('Rentang waktu tugas harus valid dan selesai setelah mulai.');
             }
 
-            $uq = $this->conn->table('users')->select('id, name')->where('id', $userId)
-                ->where('status', 'ACTIVE')->where('deleted_at', null);
-            if (!empty($bk['branch_id'])) {
-                $uq->groupStart()->where('branch_id', (int) $bk['branch_id'])->orWhere('branch_id', null)->groupEnd();
+            $assignee = null;
+            $assigneeField = '';
+            $assigneeId = 0;
+            if ($userId > 0) {
+                $uq = $this->conn->table('users')->select('id, name')->where('id', $userId)
+                    ->where('status', 'ACTIVE')->where('deleted_at', null);
+                if (!empty($bk['branch_id'])) {
+                    $uq->groupStart()->where('branch_id', (int) $bk['branch_id'])->orWhere('branch_id', null)->groupEnd();
+                }
+                $assignee = $uq->get()->getRowArray();
+                $assigneeField = 'user_id';
+                $assigneeId = $userId;
+            } else {
+                $rq = $this->conn->table('resources')->select('id, resource_name, resource_code')
+                    ->where('id', $resourceId)->whereIn('resource_type', ['PERSON', 'STAFF'])
+                    ->where('status', 'AVAILABLE')->where('deleted_at', null);
+                if (!empty($bk['branch_id'])) {
+                    $rq->groupStart()->where('branch_id', (int) $bk['branch_id'])->orWhere('branch_id', null)->groupEnd();
+                }
+                $resource = $rq->get()->getRowArray();
+                if ($resource) {
+                    $assignee = ['id' => $resource['id'], 'name' => trim($resource['resource_name'] . ' ' . $resource['resource_code'])];
+                }
+                $assigneeField = 'resource_id';
+                $assigneeId = $resourceId;
             }
-            $user = $uq->get()->getRowArray();
-            if (!$user) {
-                throw new \DomainException('Petugas tidak ditemukan, tidak aktif, atau bukan staf cabang ini.');
+            if (!$assignee) {
+                throw new \DomainException('Petugas tidak ditemukan, tidak aktif, atau bukan resource person cabang ini.');
+            }
+
+            $conflict = $this->conn->table('assignments')
+                ->where($assigneeField, $assigneeId)
+                ->whereIn('status', ['PLANNED', 'IN_PROGRESS'])
+                ->groupStart()->where('start_at <', $end)->orWhere('start_at', null)->groupEnd()
+                ->groupStart()->where('end_at >', $start)->orWhere('end_at', null)->groupEnd()
+                ->countAllResults();
+            if ($conflict > 0) {
+                throw new \DomainException('Petugas/resource sudah memiliki tugas yang bentrok pada rentang waktu ini.');
             }
 
             $this->conn->table('assignments')->insert([
                 'booking_id'             => $id,
                 'booking_item_id'        => null,
                 'assignment_type'        => $type,
-                'user_id'                => (int) $user['id'],
-                'resource_id'            => null,
-                'assignee_name_snapshot' => $user['name'],
+                'user_id'                => $userId > 0 ? (int) $assignee['id'] : null,
+                'resource_id'            => $resourceId > 0 ? (int) $assignee['id'] : null,
+                'assignee_name_snapshot' => $assignee['name'],
                 'start_at'               => $start,
                 'end_at'                 => $end,
                 'status'                 => 'PLANNED',
@@ -576,9 +675,9 @@ class BookingDetailController extends BaseController
                 'assigned_by_user_id'    => $this->uid(),
             ]);
 
-            $this->logActivity('BOOKING_ASSIGN', $id, 'assign', "Tugaskan {$user['name']} ({$type}) pada {$bk['invoice_no']}");
+            $this->logActivity('BOOKING_ASSIGN', $id, 'assign', "Tugaskan {$assignee['name']} ({$type}) pada {$bk['invoice_no']}");
 
-            return "{$user['name']} ditugaskan.";
+            return "{$assignee['name']} ditugaskan.";
         });
     }
 
@@ -619,6 +718,11 @@ class BookingDetailController extends BaseController
             return $this->gone();
         }
 
+        $returnUrl = $this->request->getPost('return_to_handover_form') === '1'
+            ? site_url('backoffice/handovers/' . $seg)
+            : null;
+
+        $this->transactionUploads = [];
         return $this->tx($seg, 'handover', function () use ($id) {
             $bk = $this->lock($id);
 
@@ -659,6 +763,7 @@ class BookingDetailController extends BaseController
             }
 
             $actual = $this->parseDt($this->request->getPost('actual_at')) ?? date('Y-m-d H:i:s');
+            $signaturePath = $this->storeHandoverUpload($this->request->getFile('signature'), (string) $id);
 
             $this->conn->table('handovers')->insert([
                 'booking_id'             => $id,
@@ -668,7 +773,7 @@ class BookingDetailController extends BaseController
                 'handled_by_user_id'     => $this->uid(),
                 'customer_receiver_name' => $this->str('receiver_name', 150),
                 'location'               => $this->str('location', 255),
-                'signature_path'         => null,
+                'signature_path'         => $signaturePath,
                 'notes'                  => $this->str('notes', 2000),
             ]);
             $hid = (int) $this->conn->insertID();
@@ -681,6 +786,10 @@ class BookingDetailController extends BaseController
                 $cond  = isset(self::CONDITIONS[$cond]) ? $cond : 'GOOD';
                 $note  = isset($in['notes']) ? mb_substr(trim((string) $in['notes']), 0, 1000) : '';
                 $meter = $this->num($in['meter'] ?? null);
+                $photoPath = $this->storeHandoverUpload(
+                    $this->request->getFile('handover_photos.' . (int) $it['id']),
+                    (string) $id
+                );
 
                 $this->conn->table('handover_details')->insert([
                     'handover_id'      => $hid,
@@ -692,7 +801,7 @@ class BookingDetailController extends BaseController
                     'meter_value'      => $meter,
                     'accessory_notes'  => isset($in['accessory']) && trim((string) $in['accessory']) !== ''
                         ? mb_substr(trim((string) $in['accessory']), 0, 1000) : null,
-                    'photo_path'       => null,
+                    'photo_path'       => $photoPath,
                 ]);
                 $did = (int) $this->conn->insertID();
 
@@ -723,7 +832,7 @@ class BookingDetailController extends BaseController
 
             return ($type === 'PICKUP' ? 'Serah terima dicatat, booking ONGOING.' : 'Pengembalian dicatat, booking COMPLETED.')
                 . ($badCount ? " {$badCount} laporan kerusakan dibuat; tambahkan biayanya di tab Biaya jika perlu." : '');
-        });
+        }, $returnUrl);
     }
 
     // ===================================================================
@@ -810,26 +919,64 @@ class BookingDetailController extends BaseController
         return $row;
     }
 
-    private function tx(string $seg, string $tab, callable $fn)
+    private function tx(string $seg, string $tab, callable $fn, ?string $returnUrl = null)
     {
         $this->conn->transBegin();
         try {
             $msg = $fn();
             $this->conn->transCommit();
-            return $this->done($seg, $tab, 'success', (string) $msg);
+            $this->transactionUploads = [];
+            return $this->done($seg, $tab, 'success', (string) $msg, $returnUrl);
         } catch (\DomainException $e) {
             $this->conn->transRollback();
-            return $this->done($seg, $tab, 'error', $e->getMessage());
+            $this->cleanupTransactionUploads();
+            return $this->done($seg, $tab, 'error', $e->getMessage(), $returnUrl);
         } catch (\Throwable $e) {
             $this->conn->transRollback();
+            $this->cleanupTransactionUploads();
             log_message('error', 'BookingDetail gagal: ' . $e->getMessage());
-            return $this->done($seg, $tab, 'error', 'Terjadi kesalahan saat menyimpan. Coba lagi.');
+            return $this->done($seg, $tab, 'error', 'Terjadi kesalahan saat menyimpan. Coba lagi.', $returnUrl);
         }
     }
 
-    private function done(string $seg, string $tab, string $type, string $msg)
+    private function cleanupTransactionUploads(): void
     {
-        return redirect()->to(site_url('backoffice/bookings/' . $seg) . '?tab=' . $tab)->with($type, $msg);
+        foreach ($this->transactionUploads as $path) {
+            if (is_file($path) && !unlink($path)) {
+                log_message('error', 'Gagal membersihkan upload transaksi: ' . $path);
+            }
+        }
+        $this->transactionUploads = [];
+    }
+
+    private function storeHandoverUpload(?\CodeIgniter\HTTP\Files\UploadedFile $file, string $directory): ?string
+    {
+        if (!$file || $file->getError() === UPLOAD_ERR_NO_FILE) {
+            return null;
+        }
+        if (!$file->isValid() || $file->hasMoved() || $file->getSize() > 4 * 1024 * 1024) {
+            throw new \DomainException('File foto/tanda tangan tidak valid atau melebihi 4 MB.');
+        }
+        $mime = $file->getMimeType();
+        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            throw new \DomainException('Foto dan tanda tangan harus berupa JPG, PNG, atau WebP.');
+        }
+
+        $target = WRITEPATH . 'uploads' . DIRECTORY_SEPARATOR . 'handovers' . DIRECTORY_SEPARATOR . $directory;
+        if (!is_dir($target) && !mkdir($target, 0750, true) && !is_dir($target)) {
+            throw new \RuntimeException('Direktori upload serah terima tidak dapat dibuat.');
+        }
+        $name = $file->getRandomName();
+        $file->move($target, $name);
+        $absolutePath = $target . DIRECTORY_SEPARATOR . $name;
+        $this->transactionUploads[] = $absolutePath;
+        return 'uploads/handovers/' . $directory . '/' . $name;
+    }
+
+    private function done(string $seg, string $tab, string $type, string $msg, ?string $returnUrl = null)
+    {
+        $url = $returnUrl ?? (site_url('backoffice/bookings/' . $seg) . '?tab=' . $tab);
+        return redirect()->to($url)->with($type, $msg);
     }
 
     private function gone()
@@ -865,6 +1012,15 @@ class BookingDetailController extends BaseController
         }
         $d = \DateTime::createFromFormat('Y-m-d\TH:i', $v);
         return ($d && $d->format('Y-m-d\TH:i') === $v) ? $d->format('Y-m-d H:i:00') : null;
+    }
+
+    private function storedDt($value): ?string
+    {
+        if (!is_string($value) || trim($value) === '') {
+            return null;
+        }
+        $time = strtotime($value);
+        return $time === false ? null : date('Y-m-d H:i:00', $time);
     }
 
     private function paymentNo(): string

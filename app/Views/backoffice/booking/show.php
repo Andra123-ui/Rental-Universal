@@ -733,6 +733,9 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
     <!-- ---------- Handover ---------- -->
     <section data-pane="handover">
         <?php if ($can['pickup'] || $can['return']): ?>
+        <div class="action-row">
+            <a class="btn btn-ghost btn-sm" href="<?= site_url('backoffice/handovers/' . $seg) ?>">Buka form OPS-03</a>
+        </div>
         <?php if ($can['pickup'] && (float) $bk['balance_due'] > 0): ?>
         <div class="alert alert-error">Masih ada sisa tagihan <?= esc($rp($bk['balance_due'])) ?>. Pastikan sudah
             disepakati sebelum serah terima.</div>
