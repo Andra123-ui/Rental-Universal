@@ -265,6 +265,59 @@ $success = session()->getFlashdata('success');
         box-shadow: var(--ring);
     }
 
+    /* ===== Password toggle ===== */
+    .pw-wrap {
+        position: relative;
+    }
+
+    .pw-wrap input {
+        padding-right: 48px;
+    }
+
+    .pw-toggle {
+        position: absolute;
+        top: 50%;
+        right: 6px;
+        display: grid;
+        width: 38px;
+        height: 38px;
+        place-items: center;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        color: #64748B;
+        cursor: pointer;
+        transform: translateY(-50%);
+        transition: background .18s ease, color .18s ease;
+    }
+
+    .pw-toggle:hover {
+        background: #E2E8F0;
+        color: var(--ink);
+    }
+
+    .pw-toggle:focus-visible {
+        outline: 3px solid rgba(79, 70, 229, .3);
+        outline-offset: 2px;
+    }
+
+    .pw-toggle svg {
+        width: 20px;
+        height: 20px;
+    }
+
+    .pw-toggle .icon-eye-off {
+        display: none;
+    }
+
+    .pw-toggle.is-visible .icon-eye {
+        display: none;
+    }
+
+    .pw-toggle.is-visible .icon-eye-off {
+        display: block;
+    }
+
     .login-options {
         display: flex;
         align-items: center;
@@ -442,6 +495,7 @@ $success = session()->getFlashdata('success');
     }
 
     @media (prefers-reduced-motion: reduce) {
+
         *,
         *::before,
         *::after {
@@ -499,42 +553,44 @@ $success = session()->getFlashdata('success');
 
                 <div class="field">
                     <label for="username">Username atau email</label>
-                    <input
-                        type="text"
-                        id="username"
-                        name="username"
-                        value="<?= esc($loginUsername, 'attr') ?>"
-                        placeholder="Masukkan username atau email"
-                        autocomplete="username"
-                        maxlength="80"
-                        required
+                    <input type="text" id="username" name="username" value="<?= esc($loginUsername, 'attr') ?>"
+                        placeholder="Masukkan username atau email" autocomplete="username" maxlength="80" required
                         autofocus>
                 </div>
 
                 <div class="field">
                     <label for="password">Password</label>
-                    <input
-                        type="password"
-                        id="password"
-                        name="password"
-                        placeholder="Masukkan password"
-                        autocomplete="current-password"
-                        required>
+                    <div class="pw-wrap">
+                        <input type="password" id="password" name="password" placeholder="Masukkan password"
+                            autocomplete="current-password" required>
+                        <button type="button" class="pw-toggle" id="pwToggle" aria-label="Tampilkan password"
+                            aria-pressed="false">
+                            <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="1.8" aria-hidden="true">
+                                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path>
+                                <circle cx="12" cy="12" r="3"></circle>
+                            </svg>
+                            <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="1.8" aria-hidden="true">
+                                <path d="M3 3l18 18"></path>
+                                <path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"></path>
+                                <path d="M9.9 5.2A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2"></path>
+                                <path d="M6.2 6.2A17.3 17.3 0 0 0 2 12s3.5 7 10 7a10.4 10.4 0 0 0 4.1-.8"></path>
+                            </svg>
+                        </button>
+                    </div>
                 </div>
 
                 <div class="login-options">
                     <label class="remember-label" for="remember">
-                        <input
-                            type="checkbox"
-                            id="remember"
-                            name="remember"
-                            value="1"
+                        <input type="checkbox" id="remember" name="remember" value="1"
                             <?= old('remember') || !empty($rememberedUsername) ? 'checked' : '' ?>>
                         <span>Ingat saya di perangkat ini</span>
                     </label>
                     <a href="<?= site_url('backoffice/forgot-password') ?>" class="forgot-link">Lupa password?</a>
                 </div>
-                <p class="credential-hint">Username diingat selama 30 hari. Password diisi otomatis oleh browser jika kredensial tersimpan.</p>
+                <p class="credential-hint">Username diingat selama 30 hari. Password diisi otomatis oleh browser jika
+                    kredensial tersimpan.</p>
 
                 <button type="submit" class="submit-button" id="boBtn">
                     <span>Masuk ke dashboard</span>
@@ -614,6 +670,21 @@ $success = session()->getFlashdata('success');
         const button = document.getElementById('boBtn');
         button.querySelector('span').textContent = 'Memproses...';
         button.disabled = true;
+    });
+
+    /* ===== Password visibility toggle ===== */
+    const pwInput = document.getElementById('password');
+    const pwToggle = document.getElementById('pwToggle');
+
+    pwToggle.addEventListener('click', function() {
+        const show = pwInput.type === 'password';
+        pwInput.type = show ? 'text' : 'password';
+        pwToggle.classList.toggle('is-visible', show);
+        pwToggle.setAttribute('aria-pressed', String(show));
+        pwToggle.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+        pwInput.focus({
+            preventScroll: true
+        });
     });
     </script>
 </body>

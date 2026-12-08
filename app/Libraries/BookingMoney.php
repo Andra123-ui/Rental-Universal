@@ -22,6 +22,22 @@ class BookingMoney
 
     private ConnectionInterface $db;
 
+    /**
+     * Allocate a successful gateway payment to the remaining refundable deposit first.
+     *
+     * @return array{rental: float, deposit: float}
+     */
+    public static function splitDepositPayment(float $amount, float $depositOutstanding): array
+    {
+        $amount = max(0.0, round($amount, 2));
+        $deposit = min($amount, max(0.0, round($depositOutstanding, 2)));
+
+        return [
+            'rental'  => round($amount - $deposit, 2),
+            'deposit' => round($deposit, 2),
+        ];
+    }
+
     public function __construct(?ConnectionInterface $db = null)
     {
         $this->db = $db ?? db_connect();

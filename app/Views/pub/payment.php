@@ -793,7 +793,10 @@
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             body: formData
         })
-        .then(response => response.json().then(data => ({ status: response.status, body: data })))
+        .then(response => {
+            refreshCsrfToken(response);
+            return response.json().then(data => ({ status: response.status, body: data }));
+        })
         .then(({ status, body }) => {
             isProcessing = false;
             setButtonLoading(false);
@@ -878,7 +881,10 @@
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             body: formData
         })
-        .then(res => res.json())
+        .then(res => {
+            refreshCsrfToken(res);
+            return res.json();
+        })
         .then(data => {
             modalChecking.hide();
             if (data.is_paid || data.payment_status === 'PAID') {
@@ -968,6 +974,12 @@
     }
 
     // Helper CSRF
+    function refreshCsrfToken(response) {
+        const token = response.headers.get('X-CSRF-TOKEN');
+        const input = document.querySelector(`input[name="${csrfTokenName}"]`);
+        if (token && input) input.value = token;
+    }
+
     function getCsrfHash() {
         const input = document.querySelector(`input[name="${csrfTokenName}"]`);
         return input ? input.value : '';

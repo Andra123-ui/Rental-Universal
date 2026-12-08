@@ -61,6 +61,10 @@ class BookingController extends BaseController
                                 ->orderBy('branch_name')->get()->getResultArray(),
             'lockBranch' => $this->branchId !== null,
             'canManage'  => admin_can('booking.manage'),
+            'canApprove' => admin_can('booking.approve'),
+            'canCancel'  => admin_can('booking.cancel'),
+            'canViewFinance' => admin_can('payment.view') || admin_can('payment.verify')
+                || admin_can('payment.refund') || admin_can('booking.manage'),
             'createUrl'  => (admin_can('booking.create') || admin_can('booking.manage')) ? site_url('backoffice/bookings/baru') : null,
         ]);
     }

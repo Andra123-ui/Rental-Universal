@@ -71,14 +71,14 @@ class OperationsController extends BaseController
         $data['resourceOptions'] = $resourceQuery->get()->getResultArray();
         $data['assignmentTypes'] = ['DELIVERY' => 'Antar', 'PICKUP' => 'Jemput', 'DRIVER' => 'Driver', 'TECHNICIAN' => 'Teknisi', 'OTHER' => 'Lainnya'];
         $data['assignUrlBase'] = site_url('backoffice/bookings/__BOOKING__/assign');
-        $data['canManage'] = admin_can('booking.manage');
+        $data['canManage'] = $this->canManageOperations();
         return view('backoffice/operations/assignments', $data);
     }
 
     public function reassign(string $seg)
     {
         $this->boot();
-        if (!admin_can('booking.manage')) {
+        if (!$this->canManageOperations()) {
             return redirect()->back()->with('error', 'Anda tidak memiliki izin untuk mengubah penugasan.');
         }
         $assignmentId = id_decode($seg);
@@ -162,7 +162,7 @@ class OperationsController extends BaseController
     public function assignmentStatus(string $seg)
     {
         $this->boot();
-        if (!admin_can('booking.manage')) {
+        if (!$this->canManageOperations()) {
             return redirect()->back()->with('error', 'Anda tidak memiliki izin untuk memperbarui penugasan.');
         }
         $id = id_decode($seg);
@@ -341,7 +341,7 @@ class OperationsController extends BaseController
             'items'        => $items,
             'existing'     => $existing,
             'handoverType' => $handoverType,
-            'canManage'    => admin_can('booking.manage'),
+            'canManage'    => $this->canManageOperations(),
             'postUrl'      => site_url('backoffice/bookings/' . $seg . '/handover'),
             'bookingUrl'   => site_url('backoffice/bookings/' . $seg),
             'nowLocal'     => date('Y-m-d\\TH:i'),
@@ -478,14 +478,14 @@ class OperationsController extends BaseController
             }
         }
         $data['reportUrl'] = site_url('backoffice/damages/report');
-        $data['canManage'] = admin_can('booking.manage');
+        $data['canManage'] = $this->canManageOperations();
         return view('backoffice/operations/damages', $data);
     }
 
     public function reportDamage()
     {
         $this->boot();
-        if (!admin_can('booking.manage')) {
+        if (!$this->canManageOperations()) {
             return redirect()->back()->with('error', 'Anda tidak memiliki izin untuk melaporkan kerusakan.');
         }
         $bookingId = id_decode((string) $this->request->getPost('booking_id'));
@@ -617,7 +617,7 @@ class OperationsController extends BaseController
     public function createDamageCharge(string $seg)
     {
         $this->boot();
-        if (!admin_can('booking.manage')) {
+        if (!$this->canManageOperations()) {
             return redirect()->back()->with('error', 'Anda tidak memiliki izin membuat biaya kerusakan.');
         }
         $damageId = id_decode($seg);
@@ -671,7 +671,7 @@ class OperationsController extends BaseController
     public function closeDamage(string $seg)
     {
         $this->boot();
-        if (!admin_can('booking.manage')) {
+        if (!$this->canManageOperations()) {
             return redirect()->back()->with('error', 'Anda tidak memiliki izin menutup laporan kerusakan.');
         }
         $damageId = id_decode($seg);
@@ -710,7 +710,7 @@ class OperationsController extends BaseController
     private function updateDamageReview(string $seg)
     {
         $this->boot();
-        if (!admin_can('booking.manage')) {
+        if (!$this->canManageOperations()) {
             return redirect()->back()->with('error', 'Anda tidak memiliki izin mereview kerusakan.');
         }
         $damageId = id_decode($seg);
@@ -930,6 +930,11 @@ class OperationsController extends BaseController
 
         [$year, $month, $day] = array_map('intval', explode('-', $value));
         return checkdate($month, $day, $year) ? $value : '';
+    }
+
+    private function canManageOperations(): bool
+    {
+        return admin_can('operations.manage') || admin_can('booking.manage');
     }
 
     private function boot(): void

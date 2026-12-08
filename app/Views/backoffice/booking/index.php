@@ -103,20 +103,20 @@ $to    = min($total, $page * $perPage);
                     <th>Sumber</th>
                     <th>Periode sewa</th>
                     <th>Status</th>
-                    <th>Total</th>
+                    <?php if ($canViewFinance): ?><th>Total</th><?php endif; ?>
                     <th>Cabang</th>
                     <th>Aksi</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($rows)): ?>
-                <tr><td colspan="8" class="muted" style="text-align:center;padding:28px;">Tidak ada booking yang cocok dengan filter.</td></tr>
+                <tr><td colspan="<?= $canViewFinance ? 8 : 7 ?>" class="muted" style="text-align:center;padding:28px;">Tidak ada booking yang cocok dengan filter.</td></tr>
                 <?php endif; ?>
 
                 <?php foreach ($rows as $r): ?>
                 <?php
-                    $canConfirm = $canManage && $r['status'] === 'PENDING';
-                    $canCancel  = $canManage && in_array($r['status'], ['PENDING', 'CONFIRMED'], true);
+                    $canConfirmRow = ($canManage || $canApprove) && $r['status'] === 'PENDING';
+                    $canCancelRow  = ($canManage || $canCancel) && in_array($r['status'], ['PENDING', 'CONFIRMED'], true);
                     $hasPaid    = (float) $r['paid_total'] > 0;
                 ?>
                 <tr>
@@ -144,14 +144,18 @@ $to    = min($total, $page * $perPage);
                     </td>
                     <td>
                         <span class="badge <?= esc($badge($r['status']), 'attr') ?>"><?= esc($r['status']) ?></span>
+                        <?php if ($canViewFinance): ?>
                         <span class="badge <?= esc($badge($r['payment_status']), 'attr') ?>"><?= esc($r['payment_status']) ?></span>
+                        <?php endif; ?>
                     </td>
+                    <?php if ($canViewFinance): ?>
                     <td>
                         <?= esc($rp($r['grand_total'])) ?>
                         <?php if ((float) $r['balance_due'] > 0 && !in_array($r['status'], ['CANCELLED', 'EXPIRED'], true)): ?>
                         <div class="muted">sisa <?= esc($rp($r['balance_due'])) ?></div>
                         <?php endif; ?>
                     </td>
+                    <?php endif; ?>
                     <td><?= esc($r['branch_name'] ?? '-') ?></td>
                     <td>
                         <div class="row-actions">
@@ -159,7 +163,7 @@ $to    = min($total, $page * $perPage);
                             <a href="<?= esc($r['detail_url'], 'attr') ?>" class="btn btn-ghost btn-sm">Detail</a>
                             <?php endif; ?>
 
-                            <?php if ($canConfirm): ?>
+                            <?php if ($canConfirmRow): ?>
                             <form method="post" action="<?= site_url('backoffice/bookings/' . $r['enc'] . '/confirm') ?>" class="inline"
                                 onsubmit="return confirm('Konfirmasi booking <?= esc($r['invoice_no'], 'js') ?>?')">
                                 <?= csrf_field() ?>
@@ -167,7 +171,7 @@ $to    = min($total, $page * $perPage);
                             </form>
                             <?php endif; ?>
 
-                            <?php if ($canCancel): ?>
+                            <?php if ($canCancelRow): ?>
                             <?php if ($hasPaid): ?>
                             <button type="button" class="btn btn-ghost btn-sm" disabled
                                 title="Sudah ada pembayaran. Batalkan lewat halaman detail agar refund tercatat.">Cancel</button>

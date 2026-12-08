@@ -44,6 +44,13 @@ function recordResult(int $scenarioNum, string $title, bool $ok, string $details
     }
 }
 
+function injectMidtransService(Payment $controller, MidtransService $service): void
+{
+    $property = (new ReflectionClass(Payment::class))->getProperty('midtransService');
+    $property->setAccessible(true);
+    $property->setValue($controller, $service);
+}
+
 // -------------------------------------------------------------
 // SETUP DATA TESTING
 // -------------------------------------------------------------
@@ -347,11 +354,33 @@ try {
         'status_code'        => $statusCode,
         'gross_amount'       => $grossAmount,
         'signature_key'      => $validSignature,
+        'transaction_status' => 'pending',
+        'payment_type'       => 'bank_transfer',
+        'bank'               => 'bni',
+        'settlement_time'    => date('Y-m-d H:i:s'),
+    ];
+    $verifiedStatus = (object) [
+        'order_id'           => $orderIdWh,
+        'gross_amount'       => $grossAmount,
         'transaction_status' => 'settlement',
         'payment_type'       => 'bank_transfer',
         'bank'               => 'bni',
         'settlement_time'    => date('Y-m-d H:i:s'),
     ];
+    $statusService = new class($midtransService->getConfig(), $verifiedStatus) extends MidtransService {
+        private object $verifiedStatus;
+
+        public function __construct($config, object $verifiedStatus)
+        {
+            parent::__construct($config);
+            $this->verifiedStatus = $verifiedStatus;
+        }
+
+        public function checkStatus(string $orderId): ?object
+        {
+            return $orderId === $this->verifiedStatus->order_id ? $this->verifiedStatus : null;
+        }
+    };
 
     $whRequest = Services::request();
     $whRequest->setMethod('POST');
@@ -359,6 +388,7 @@ try {
 
     $whCtrl = new Payment();
     $whCtrl->initController($whRequest, Services::response(), Services::logger());
+    injectMidtransService($whCtrl, $statusService);
     $whRes = $whCtrl->notification();
 
     $bWhUpdated = $bookingModel->find($bWhId);
@@ -378,6 +408,7 @@ try {
     // Kirim ulang payload yang sama persis
     $dupCtrl = new Payment();
     $dupCtrl->initController($whRequest, Services::response(), Services::logger());
+    injectMidtransService($dupCtrl, $statusService);
     $dupRes = $dupCtrl->notification();
     $dupBody = json_decode((string)$dupRes->getBody(), true);
 

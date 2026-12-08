@@ -65,7 +65,7 @@
                 <?php $paymentSeg = id_encode((int) $row['id']); ?>
                 <tr>
                     <td><a class="inv" href="<?= esc($row['detail_url'], 'attr') ?>"><?= esc($row['payment_no']) ?></a><div class="muted"><?= esc($row['reference_no'] ?: 'Tanpa referensi') ?></div></td>
-                    <td><a class="inv" href="<?= esc($row['booking_url'], 'attr') ?>"><?= esc($row['invoice_no']) ?></a><div class="muted"><?= esc($row['customer_name_snapshot']) ?></div></td>
+                    <td><?php if ($row['booking_url']): ?><a class="inv" href="<?= esc($row['booking_url'], 'attr') ?>"><?= esc($row['invoice_no']) ?></a><?php else: ?><?= esc($row['invoice_no']) ?><?php endif; ?><div class="muted"><?= esc($row['customer_name_snapshot']) ?></div></td>
                     <td><?= esc($row['payment_type']) ?><div class="muted"><?= esc($row['direction']) ?></div></td>
                     <td><?= esc($row['branch_name'] ?: '—') ?></td>
                     <td><?= esc($row['method']) ?></td>
@@ -74,8 +74,10 @@
                     <td><?= esc($row['paid_at'] ?: '—') ?></td>
                     <td><div class="row-actions">
                         <a class="btn btn-ghost btn-sm" href="<?= esc($row['detail_url'], 'attr') ?>">Detail</a>
-                        <?php if ($canVerify && $row['status'] === 'PENDING'): ?>
+                        <?php if ($canVerify && $row['status'] === 'PENDING' && $row['booking_payment_status'] !== 'PAID'): ?>
                         <form method="post" action="<?= esc(site_url('backoffice/bookings/' . id_encode((int) $row['booking_id']) . '/payment/' . $paymentSeg . '/verify'), 'attr') ?>" onsubmit="return confirm('Verifikasi pembayaran ini?')"><?= csrf_field() ?><input type="hidden" name="return_to_payments" value="1"><button class="btn btn-primary btn-sm" type="submit">Verifikasi</button></form>
+                        <?php elseif ($row['status'] === 'PENDING' && $row['booking_payment_status'] === 'PAID'): ?>
+                        <span class="muted">Booking sudah lunas</span>
                         <?php endif; ?>
                         <?php if ($canRefund && $row['status'] === 'PAID' && $row['direction'] === 'IN'): ?><a class="btn btn-ghost btn-sm" href="<?= esc($row['detail_url'] . '#refund', 'attr') ?>">Refund</a><?php endif; ?>
                     </div></td>

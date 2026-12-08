@@ -21,6 +21,7 @@ class PaymentModel extends Model
         'provider',
         'reference_no',
         'amount',
+        'gateway_amount',
         'status',
         'paid_at',
         'proof_path',

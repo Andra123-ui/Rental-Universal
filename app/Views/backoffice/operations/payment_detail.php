@@ -8,7 +8,7 @@
     </div>
     <div class="quick">
         <a class="btn btn-ghost" href="<?= site_url('backoffice/payments') ?>">‹ Daftar pembayaran</a>
-        <a class="btn btn-primary" href="<?= esc($bookingUrl, 'attr') ?>">Buka booking</a>
+        <?php if ($bookingUrl): ?><a class="btn btn-primary" href="<?= esc($bookingUrl, 'attr') ?>">Buka booking</a><?php endif; ?>
         <button class="btn btn-ghost" type="button" onclick="window.print()">Cetak / unduh tanda terima</button>
     </div>
 </div>
@@ -21,6 +21,9 @@
             <dt>Jenis</dt><dd><?= esc($payment['payment_type']) ?></dd>
             <dt>Arah</dt><dd><?= esc($payment['direction']) ?></dd>
             <dt>Nominal</dt><dd>Rp <?= esc(number_format((float) $payment['amount'], 0, ',', '.')) ?></dd>
+            <?php if (!empty($payment['gateway_amount']) && (float) $payment['gateway_amount'] > (float) $payment['amount']): ?>
+            <dt>Total transaksi gateway</dt><dd>Rp <?= esc(number_format((float) $payment['gateway_amount'], 0, ',', '.')) ?></dd>
+            <?php endif; ?>
             <dt>Metode</dt><dd><?= esc($payment['method']) ?></dd>
             <dt>Provider</dt><dd><?= esc($payment['provider'] ?: '—') ?></dd>
             <dt>Referensi</dt><dd><?= esc($payment['reference_no'] ?: '—') ?></dd>
@@ -39,7 +42,7 @@
     <div class="panel">
         <h2 class="panel-title">Booking &amp; Customer</h2>
         <dl class="dl">
-            <dt>Invoice</dt><dd><a class="inv" href="<?= esc($bookingUrl, 'attr') ?>"><?= esc($payment['invoice_no']) ?></a></dd>
+            <dt>Invoice</dt><dd><?php if ($bookingUrl): ?><a class="inv" href="<?= esc($bookingUrl, 'attr') ?>"><?= esc($payment['invoice_no']) ?></a><?php else: ?><?= esc($payment['invoice_no']) ?><?php endif; ?></dd>
             <dt>Customer</dt><dd><?= esc($payment['customer_name_snapshot']) ?></dd>
             <dt>Telepon</dt><dd><?= esc($payment['customer_phone_snapshot'] ?: '—') ?></dd>
             <dt>Cabang</dt><dd><?= esc($payment['branch_name'] ?: '—') ?></dd>
@@ -54,13 +57,19 @@
 <?php if ($canVerify && $payment['status'] === 'PENDING'): ?>
 <div class="panel" style="margin-top:20px">
     <h2 class="panel-title">Verifikasi pembayaran</h2>
+    <?php if ($payment['booking_payment_status'] === 'PAID'): ?>
+    <p class="muted">Booking sudah lunas. Pembayaran pending ini tidak perlu dan tidak dapat diverifikasi lagi.</p>
+    <?php else: ?>
     <p class="muted">Pastikan bukti/reference pembayaran sesuai sebelum menyetujui transaksi.</p>
+    <?php endif; ?>
     <div class="actions">
+        <?php if ($payment['booking_payment_status'] !== 'PAID'): ?>
         <form method="post" action="<?= esc($verifyUrl, 'attr') ?>" onsubmit="return confirm('Verifikasi pembayaran ini?')">
             <?= csrf_field() ?>
             <input type="hidden" name="return_to_payment_detail" value="1">
             <button type="submit" class="btn btn-primary">Verifikasi</button>
         </form>
+        <?php endif; ?>
         <form method="post" action="<?= esc($rejectUrl, 'attr') ?>" onsubmit="return confirm('Tolak pembayaran ini?')">
             <?= csrf_field() ?>
             <input type="hidden" name="return_to_payment_detail" value="1">

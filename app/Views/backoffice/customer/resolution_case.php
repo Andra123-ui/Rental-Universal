@@ -217,7 +217,7 @@ $withoutAcc = array_values(array_filter($people, static fn ($p) => !$p['has_acco
         <details class="form-box">
             <summary>Reject / Hold</summary>
             <form method="post" action="<?= esc($formUrl) ?>">
-                <?= csrf_f  ield() ?>
+                <?= csrf_field() ?>
                 <input type="hidden" name="key" value="<?= esc($key) ?>">
 
                 <label for="r-action">Keputusan</label>

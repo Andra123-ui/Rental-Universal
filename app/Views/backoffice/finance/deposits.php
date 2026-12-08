@@ -22,7 +22,7 @@
             <thead><tr><th>Invoice / customer</th><th>Nilai deposit</th><th>Diterima</th><th>Belum diterima</th><th>Potongan / alasan</th><th>Dikembalikan</th><th>Saldo siap dikembalikan</th><th>Transaksi terkait</th><th>Status / aksi</th></tr></thead>
             <tbody><?php foreach ($rows as $row): ?>
                 <tr>
-                    <td><a class="inv" href="<?= esc($row['booking_url'], 'attr') ?>"><?= esc($row['invoice_no']) ?></a><div class="muted"><?= esc($row['customer_name_snapshot']) ?></div></td>
+                    <td><?php if ($row['booking_url']): ?><a class="inv" href="<?= esc($row['booking_url'], 'attr') ?>"><?= esc($row['invoice_no']) ?></a><?php else: ?><?= esc($row['invoice_no']) ?><?php endif; ?><div class="muted"><?= esc($row['customer_name_snapshot']) ?></div></td>
                     <td>Rp <?= number_format((float) $row['deposit_total'], 0, ',', '.') ?></td>
                     <td>Rp <?= number_format((float) $row['held'], 0, ',', '.') ?></td>
                     <td>Rp <?= number_format((float) $row['deposit_due'], 0, ',', '.') ?></td>
@@ -68,7 +68,7 @@
                             <?php if ($canManage && $row['deposit_status'] === 'REFUNDED'): ?>
                             <form method="post" action="<?= esc($row['close_url'], 'attr') ?>" onsubmit="return confirm('Tutup deposit setelah seluruh saldo diselesaikan?')"><?= csrf_field() ?><button class="btn btn-ghost btn-sm" type="submit">Tutup deposit</button></form>
                             <?php endif; ?>
-                            <a class="btn btn-ghost btn-sm" href="<?= esc($row['booking_url'], 'attr') ?>">Booking</a>
+                            <?php if ($row['booking_url']): ?><a class="btn btn-ghost btn-sm" href="<?= esc($row['booking_url'], 'attr') ?>">Booking</a><?php endif; ?>
                         </div>
                     </td>
                 </tr>

@@ -134,13 +134,14 @@ $base = site_url('backoffice/customers/' . $seg);
                 <?php elseif ($account['status'] === 'SUSPENDED'): ?><span class="badge badge-danger">Suspended</span>
                 <?php else: ?><span class="badge badge-warn"><?= esc($account['status']) ?></span><?php endif; ?>
             </dd>
-            <dt>Verified</dt>
+            <dt>Verifikasi nomor login (OTP)</dt>
             <dd><?= !empty($account['verified_at']) ? esc($fmt($account['verified_at'], true)) : '<span class="badge badge-warn">Belum</span>' ?>
             </dd>
             <dt>Login terakhir</dt>
             <dd><?= esc($fmt($account['_last_login'] ?? null, true)) ?></dd>
         </dl>
-        <p class="hint">Kode OTP aktif tidak ditampilkan kepada staf. Pemulihan akun tetap lewat alur verifikasi.</p>
+        <p class="hint">Status ini khusus verifikasi nomor login melalui OTP dan terpisah dari verifikasi
+            dokumen identitas. Kode OTP aktif tidak ditampilkan kepada staf.</p>
 
         <?php if ($canManage && in_array($account['status'], ['ACTIVE', 'SUSPENDED'], true)): ?>
         <?php $susp = $account['status'] === 'ACTIVE'; ?>

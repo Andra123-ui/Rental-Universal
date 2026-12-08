@@ -92,7 +92,8 @@ $bizEmail = $business['email'] ?? '';
                 </tr>
                 <tr>
                     <td class="text-muted">Untuk Pembayaran:</td>
-                    <td>: Pelunasan Rental — Nomor Invoice <strong><?= esc($payment['invoice_no']) ?></strong></td>
+                    <td>: <?= $payment['payment_type'] === 'DEPOSIT' ? 'Penerimaan deposit refundable' : 'Pembayaran rental' ?>
+                        — Nomor Invoice <strong><?= esc($payment['invoice_no']) ?></strong></td>
                 </tr>
                 <tr>
                     <td class="text-muted">Metode Pembayaran:</td>
@@ -102,6 +103,9 @@ $bizEmail = $business['email'] ?? '';
                     <td class="text-muted">Nominal Pembayaran:</td>
                     <td>
                         : <span class="badge bg-success-subtle text-success fs-5 px-3 py-1 fw-bold"><?= rupiah($payment['amount']) ?></span>
+                        <?php if (!empty($payment['gateway_amount']) && (float) $payment['gateway_amount'] > (float) $payment['amount']): ?>
+                        <div class="small text-muted">Bagian dari transaksi gateway sebesar <?= rupiah($payment['gateway_amount']) ?>.</div>
+                        <?php endif; ?>
                     </td>
                 </tr>
                 <tr>

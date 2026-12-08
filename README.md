@@ -28,6 +28,19 @@ to your `app` folder. The affected files can be copied or merged from
 Copy `env` to `.env` and tailor for your app, specifically the baseURL
 and any database settings.
 
+## Backoffice roles and permissions
+
+Backoffice accounts are stored in `users` and receive permissions through
+`roles` and `role_permissions`. Run `php spark migrate` after backing up the
+database to add the application permission catalog and seed the Owner,
+Administrator, Staff Booking / CS, Staff Operasional, and Staff Finance roles.
+These staff roles are created separately; existing `staff-internal` and
+`staff-external` roles and their user assignments are preserved. Customer
+accounts remain separate and do not use these roles.
+
+Route filters enforce permissions on the server. The navigation only hides
+links for usability and is not an authorization boundary.
+
 ## Important Change with index.php
 
 `index.php` is no longer in the root of the project! It has been moved inside the *public* folder,

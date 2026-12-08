@@ -41,15 +41,18 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
         <h1 style="margin-top:4px;"><?= esc($bk['invoice_no']) ?></h1>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
             <span class="badge <?= esc($badge($bk['status']), 'attr') ?>"><?= esc($bk['status']) ?></span>
-            <span
-                class="badge <?= esc($badge($bk['payment_status']), 'attr') ?>"><?= esc($bk['payment_status']) ?></span>
+            <?php if ($canFinanceView): ?>
+            <span class="badge <?= esc($badge($bk['payment_status']), 'attr') ?>"><?= esc($bk['payment_status']) ?></span>
+            <?php endif; ?>
             <span class="badge badge-off"><?= esc($bk['booking_source']) ?></span>
             <?php if ($branch): ?><span class="badge badge-off"><?= esc($branch['branch_name']) ?></span><?php endif; ?>
         </div>
     </div>
 
     <div class="quick">
+        <?php if ($canViewInvoice): ?>
         <a href="<?= esc($invoiceUrl, 'attr') ?>" target="_blank" rel="noopener" class="btn btn-ghost">Cetak invoice</a>
+        <?php endif; ?>
 
         <?php if ($rescheduleUrl): ?>
         <a href="<?= esc($rescheduleUrl, 'attr') ?>" class="btn btn-ghost">Reschedule</a>
@@ -82,7 +85,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
 <?php if ($bk['status'] === 'PENDING' && $activeAlloc === 0): ?>
 <div class="alert alert-error">Semua alokasi unit sudah dilepas, jadi booking ini tidak bisa dikonfirmasi.</div>
 <?php endif; ?>
-<?php if ($bk['status'] === 'CANCELLED' && (float) $bk['paid_total'] > 0): ?>
+<?php if ($canFinanceView && $bk['status'] === 'CANCELLED' && (float) $bk['paid_total'] > 0): ?>
 <div class="alert alert-error">Booking dibatalkan tetapi pembayaran <?= esc($rp($bk['paid_total'])) ?> belum
     dikembalikan. Catat refund di tab Pembayaran.</div>
 <?php endif; ?>
@@ -140,6 +143,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
         </dl>
     </div>
 
+    <?php if ($canFinanceView): ?>
     <div class="panel">
         <h2 class="panel-title">Ringkasan keuangan</h2>
         <dl class="dl dl-money">
@@ -166,6 +170,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
                 <?= esc($rp($bk['balance_due'])) ?></dd>
         </dl>
     </div>
+    <?php endif; ?>
 
     <div class="panel">
         <h2 class="panel-title">Ringkasan operasional</h2>
@@ -195,12 +200,14 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
 <div class="panel" style="margin-top:20px;">
     <div class="tabs" role="tablist">
         <button type="button" class="tab" data-tab="items">Item &amp; unit</button>
+        <?php if ($canFinanceView): ?>
         <button type="button" class="tab" data-tab="payments">Pembayaran <span
                 class="tab-n"><?= count($payments) ?></span></button>
         <button type="button" class="tab" data-tab="charges">Biaya <span
                 class="tab-n"><?= count($charges) ?></span></button>
         <button type="button" class="tab" data-tab="deposit">Deposit <span
                 class="tab-n"><?= count($depositPayments) ?></span></button>
+        <?php endif; ?>
         <button type="button" class="tab" data-tab="assignment">Penugasan <span
                 class="tab-n"><?= count($assignments) ?></span></button>
         <button type="button" class="tab" data-tab="handover">Handover <span
@@ -217,8 +224,10 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
                     <tr>
                         <th>Item</th>
                         <th>Qty</th>
+                        <?php if ($canFinanceView): ?>
                         <th>Harga</th>
                         <th>Subtotal</th>
+                        <?php endif; ?>
                         <th>Status</th>
                     </tr>
                 </thead>
@@ -227,8 +236,10 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
                     <tr>
                         <td><?= esc($i['item_name_snapshot']) ?></td>
                         <td><?= esc(rtrim(rtrim((string) $i['quantity'], '0'), '.')) ?></td>
+                        <?php if ($canFinanceView): ?>
                         <td><?= esc($rp($i['unit_price'])) ?></td>
                         <td><?= esc($rp($i['subtotal'])) ?></td>
+                        <?php endif; ?>
                         <td><span class="badge <?= esc($badge($i['status']), 'attr') ?>"><?= esc($i['status']) ?></span>
                         </td>
                     </tr>
@@ -271,6 +282,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
         <?php endif; ?>
     </section>
 
+    <?php if ($canFinanceView): ?>
     <!-- ---------- Pembayaran ---------- -->
     <section data-pane="payments">
         <?php if ($legacyPaid): ?>
@@ -403,12 +415,16 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
                         <td>
                             <?php if ($can['verify'] && $p['status'] === 'PENDING'): ?>
                             <div class="row-actions">
+                                <?php if ($bk['payment_status'] !== 'PAID'): ?>
                                 <form method="post"
                                     action="<?= esc($base . '/payment/' . $p['enc'] . '/verify', 'attr') ?>"
                                     class="inline">
                                     <?= csrf_field() ?><button class="btn btn-primary btn-sm"
                                         type="submit">Verifikasi</button>
                                 </form>
+                                <?php else: ?>
+                                <span class="muted">Booking sudah lunas</span>
+                                <?php endif; ?>
                                 <form method="post"
                                     action="<?= esc($base . '/payment/' . $p['enc'] . '/reject', 'attr') ?>"
                                     class="inline" onsubmit="return confirm('Tolak pembayaran ini?')">
@@ -486,7 +502,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
                         <td><span class="badge <?= esc($badge($c['status']), 'attr') ?>"><?= esc($c['status']) ?></span>
                         </td>
                         <td>
-                            <?php if ($can['manage'] && !in_array($c['status'], ['WAIVED', 'VOID'], true)): ?>
+                            <?php if ($can['charge'] && !in_array($c['status'], ['WAIVED', 'VOID'], true)): ?>
                             <form method="post" action="<?= esc($base . '/charge/' . $c['enc'] . '/void', 'attr') ?>"
                                 class="inline" onsubmit="return confirm('Batalkan biaya ini?')">
                                 <?= csrf_field() ?><button class="btn btn-ghost btn-sm btn-danger"
@@ -641,6 +657,7 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
         <?php endif; ?>
     </section>
 
+    <?php endif; ?>
     <!-- ---------- Penugasan ---------- -->
     <section data-pane="assignment">
         <?php if ($can['assign']): ?>
@@ -714,7 +731,7 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
                         <td><span class="badge <?= esc($badge($a['status']), 'attr') ?>"><?= esc($a['status']) ?></span>
                         </td>
                         <td>
-                            <?php if ($can['manage'] && in_array($a['status'], ['PLANNED', 'IN_PROGRESS'], true)): ?>
+                            <?php if ($can['assign'] && in_array($a['status'], ['PLANNED', 'IN_PROGRESS'], true)): ?>
                             <form method="post" action="<?= esc($base . '/assign/' . $a['enc'] . '/cancel', 'attr') ?>"
                                 class="inline" onsubmit="return confirm('Batalkan penugasan ini?')">
                                 <?= csrf_field() ?><button class="btn btn-ghost btn-sm btn-danger"

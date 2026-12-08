@@ -47,6 +47,12 @@ class BookingDetailController extends BaseController
         $db     = $this->conn;
         $id     = (int) $bk['id'];
         $manage = admin_can('booking.manage');
+        $operationsManage = admin_can('operations.manage') || $manage;
+        $canFinanceView = admin_can('payment.view') || admin_can('payment.manage')
+            || admin_can('payment.verify') || admin_can('payment.refund')
+            || admin_can('deposit.view') || admin_can('deposit.manage')
+            || admin_can('charge.view') || admin_can('charge.manage') || $manage;
+        $canViewInvoice = admin_can('document.view') || admin_can('payment.view') || $manage;
 
         $customer = $db->table('customers')->where('id', $bk['customer_id'])->get()->getRowArray();
         $account  = $db->table('customer_accounts')->where('customer_id', $bk['customer_id'])->get()->getRowArray();
@@ -225,15 +231,15 @@ class BookingDetailController extends BaseController
         $open = !in_array($st, self::CLOSED, true);
         $can  = [
             'manage'  => $manage,
-            'confirm' => $manage && $st === 'PENDING' && $activeAlloc > 0,
-            'cancel'  => $manage && in_array($st, ['PENDING', 'CONFIRMED'], true),
-            'pay'     => $manage && $open && (float) $bk['balance_due'] > 0,
+            'confirm' => ($manage || admin_can('booking.approve')) && $st === 'PENDING' && $activeAlloc > 0,
+            'cancel'  => ($manage || admin_can('booking.cancel')) && in_array($st, ['PENDING', 'CONFIRMED'], true),
+            'pay'     => ($manage || admin_can('payment.manage')) && $open && (float) $bk['balance_due'] > 0,
             'refund'  => $this->may('payment.refund') && $st !== 'EXPIRED' && (float) $bk['paid_total'] > 0,
             'verify'  => $this->may('payment.verify'),
-            'charge'  => $manage && $open,
-            'assign'  => $manage && $open && $st !== 'COMPLETED',
-            'pickup'  => $manage && $st === 'CONFIRMED' && !$hasPickup,
-            'return'  => $manage && $st === 'ONGOING' && !$hasReturn,
+            'charge'  => $this->may('charge.manage') && $open,
+            'assign'  => $operationsManage && $open && $st !== 'COMPLETED',
+            'pickup'  => $operationsManage && $st === 'CONFIRMED' && !$hasPickup,
+            'return'  => $operationsManage && $st === 'ONGOING' && !$hasReturn,
         ];
 
         $paidRows = 0;
@@ -269,6 +275,8 @@ class BookingDetailController extends BaseController
             'timeline'        => $timeline,
             'users'           => $users,
             'can'             => $can,
+            'canFinanceView'  => $canFinanceView,
+            'canViewInvoice'  => $canViewInvoice,
             'payMethods'      => self::PAY_METHODS,
             'payTypes'        => self::PAY_TYPES,
             'chargeTypes'     => self::CHARGE_TYPES,
@@ -342,7 +350,7 @@ class BookingDetailController extends BaseController
             if ($dir === 'OUT' && !$this->may('payment.refund')) {
                 throw new \DomainException('Anda tidak punya izin membuat refund (payment.refund).');
             }
-            if ($dir === 'IN' && !admin_can('booking.manage')) {
+            if ($dir === 'IN' && !admin_can('payment.manage') && !admin_can('booking.manage')) {
                 throw new \DomainException('Anda tidak punya izin mencatat pembayaran masuk.');
             }
 
@@ -463,6 +471,10 @@ class BookingDetailController extends BaseController
                 throw new \DomainException('Anda tidak punya izin memverifikasi pembayaran (payment.verify).');
             }
 
+            if ($approve && $bk['payment_status'] === 'PAID') {
+                throw new \DomainException('Booking sudah lunas. Pembayaran pending lainnya tidak dapat diverifikasi.');
+            }
+
             $pay = $this->conn->table('payments')->where('id', (int) $pid)->where('booking_id', $id)
                 ->where('status', 'PENDING')->get()->getRowArray();
             if (!$pay) {
@@ -494,6 +506,9 @@ class BookingDetailController extends BaseController
     public function charge(string $seg)
     {
         $this->boot();
+        if (!$this->may('charge.manage')) {
+            return redirect()->back()->with('error', 'Anda tidak memiliki izin untuk mengelola biaya booking.');
+        }
         $id = $this->resolveId($seg);
         if (!$id) {
             return $this->gone();
@@ -557,6 +572,9 @@ class BookingDetailController extends BaseController
     public function voidCharge(string $seg, string $cseg)
     {
         $this->boot();
+        if (!$this->may('charge.manage')) {
+            return redirect()->back()->with('error', 'Anda tidak memiliki izin untuk mengelola biaya booking.');
+        }
         $id  = $this->resolveId($seg);
         $cid = id_decode($cseg);
         if (!$id || !$cid) {

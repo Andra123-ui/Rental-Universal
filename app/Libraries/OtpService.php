@@ -103,15 +103,16 @@ class OtpService
         curl_close($ch);
 
         if ($error || $response === false) {
-            $this->lastError = 'Gagal terhubung ke WhatsApp gateway: ' . $error;
-            log_message('error', 'Gagal kirim OTP WhatsApp (curl): ' . $error);
+            $this->lastError = 'Gagal terhubung ke WhatsApp gateway.';
+            $this->lastResponse = ['transport_error' => true];
+            log_message('error', 'Gagal kirim OTP WhatsApp (transport error).');
             return false;
         }
 
-        log_message('info', "OTP WhatsApp: HTTP {$status} - {$response}");
+        log_message('info', "OTP WhatsApp: HTTP {$status}.");
 
         $json = json_decode($response, true);
-        $this->lastResponse = is_array($json) ? $json : ['raw' => $response];
+        $this->lastResponse = ['http_status' => $status];
 
         if ($status < 200 || $status >= 300) {
             $this->lastError = "WhatsApp gateway mengembalikan status HTTP {$status}";
@@ -125,9 +126,8 @@ class OtpService
             || (array_key_exists('success', $json) && $json['success'] === false)
             || (array_key_exists('status', $json) && $json['status'] === false)
         )) {    
-            $errMsg = $json['message'] ?? $json['error'] ?? 'Provider error';
-            $this->lastError = "Provider WhatsApp menolak pengiriman: {$errMsg}";
-            log_message('error', 'Gagal kirim OTP WhatsApp (API): ' . $response);
+            $this->lastError = "Provider WhatsApp menolak pengiriman (HTTP {$status}).";
+            log_message('error', "Gagal kirim OTP WhatsApp (provider rejected, HTTP {$status}).");
             return false;
         }
 

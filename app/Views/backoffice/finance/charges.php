@@ -42,7 +42,7 @@
             <thead><tr><th>Booking / customer</th><th>Jenis / keterangan</th><th>Jumlah × harga</th><th>Nominal biaya</th><th>Total booking</th><th>Sisa tagihan</th><th>Status</th><th>Aksi</th></tr></thead>
             <tbody><?php foreach ($rows as $row): ?>
                 <tr>
-                    <td><a class="inv" href="<?= esc($row['booking_url'], 'attr') ?>"><?= esc($row['invoice_no']) ?></a><div class="muted"><?= esc($row['customer_name_snapshot']) ?></div></td>
+                    <td><?php if ($row['booking_url']): ?><a class="inv" href="<?= esc($row['booking_url'], 'attr') ?>"><?= esc($row['invoice_no']) ?></a><?php else: ?><?= esc($row['invoice_no']) ?><?php endif; ?><div class="muted"><?= esc($row['customer_name_snapshot']) ?></div></td>
                     <td><?= esc($row['charge_type']) ?><?php if ($row['item_name_snapshot']): ?><div class="muted">Item: <?= esc($row['item_name_snapshot']) ?></div><?php endif; ?><div class="muted"><?= esc($row['description']) ?></div></td>
                     <td><?= esc(rtrim(rtrim((string) $row['quantity'], '0'), '.')) ?> × Rp <?= number_format((float) $row['unit_price'], 0, ',', '.') ?></td>
                     <td>Rp <?= number_format((float) $row['amount'], 0, ',', '.') ?></td>
@@ -50,7 +50,7 @@
                     <td>Rp <?= number_format((float) $row['balance_due'], 0, ',', '.') ?></td>
                     <td><?= esc($row['status']) ?></td>
                     <td><div class="row-actions">
-                        <a class="btn btn-ghost btn-sm" href="<?= esc($row['booking_url'], 'attr') ?>">Booking</a>
+                        <?php if ($row['booking_url']): ?><a class="btn btn-ghost btn-sm" href="<?= esc($row['booking_url'], 'attr') ?>">Booking</a><?php endif; ?>
                         <?php if ($canManage && $row['status'] === 'PENDING'): ?>
                         <form method="post" action="<?= esc($row['invoice_action'], 'attr') ?>" onsubmit="return confirm('Tandai biaya sebagai sudah ditagihkan?')"><?= csrf_field() ?><button class="btn btn-primary btn-sm" type="submit">Mark invoiced</button></form>
                         <?php endif; ?>

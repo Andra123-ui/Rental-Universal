@@ -243,43 +243,45 @@ $routes->group('backoffice', ['namespace' => 'App\Controllers\Backoffice'], stat
         // BOOK-01 / BOOK-02
         $routes->get('/', 'BookingController::index', $view);
         $routes->get('(:segment)', 'BookingDetailController::show/$1', $view);
-        $routes->get('(:segment)/invoice', 'BookingDetailController::invoice/$1', $view);
+        $routes->get('(:segment)/invoice', 'BookingDetailController::invoice/$1', ['filter' => 'backofficeAuth:document.view,payment.view,booking.manage']);
 
         // BOOK-04
         $routes->get('(:segment)/ubah', 'BookingEditController::edit/$1', $update);
         $routes->get('(:segment)/ubah/check', 'BookingEditController::check/$1', $update);
         $routes->post('(:segment)/ubah', 'BookingEditController::update/$1', $update);
 
-        $routes->post('(:segment)/confirm', 'BookingController::confirm/$1', $manage);
-        $routes->post('(:segment)/cancel', 'BookingController::cancel/$1', $manage);
-        $routes->post('(:segment)/payment', 'BookingDetailController::payment/$1', ['filter' => 'backofficeAuth:payment.refund,booking.manage']);
+        $routes->post('(:segment)/confirm', 'BookingController::confirm/$1', ['filter' => 'backofficeAuth:booking.approve,booking.manage']);
+        $routes->post('(:segment)/cancel', 'BookingController::cancel/$1', ['filter' => 'backofficeAuth:booking.cancel,booking.manage']);
+        $routes->post('(:segment)/payment', 'BookingDetailController::payment/$1', ['filter' => 'backofficeAuth:payment.manage,payment.refund,booking.manage']);
         $routes->post('(:segment)/payment/(:segment)/verify', 'BookingDetailController::verifyPayment/$1/$2', $verify);
         $routes->post('(:segment)/payment/(:segment)/reject', 'BookingDetailController::rejectPayment/$1/$2', $verify);
-        $routes->post('(:segment)/charge', 'BookingDetailController::charge/$1', $manage);
-        $routes->post('(:segment)/charge/(:segment)/void', 'BookingDetailController::voidCharge/$1/$2', $manage);
-        $routes->post('(:segment)/assign', 'BookingDetailController::assign/$1', $manage);
-        $routes->post('(:segment)/assign/(:segment)/cancel', 'BookingDetailController::cancelAssign/$1/$2', $manage);
-        $routes->post('(:segment)/handover', 'BookingDetailController::handover/$1', $manage);
+        $routes->post('(:segment)/charge', 'BookingDetailController::charge/$1', ['filter' => 'backofficeAuth:charge.manage,booking.manage']);
+        $routes->post('(:segment)/charge/(:segment)/void', 'BookingDetailController::voidCharge/$1/$2', ['filter' => 'backofficeAuth:charge.manage,booking.manage']);
+        $routes->post('(:segment)/assign', 'BookingDetailController::assign/$1', ['filter' => 'backofficeAuth:operations.manage,booking.manage']);
+        $routes->post('(:segment)/assign/(:segment)/cancel', 'BookingDetailController::cancelAssign/$1/$2', ['filter' => 'backofficeAuth:operations.manage,booking.manage']);
+        $routes->post('(:segment)/handover', 'BookingDetailController::handover/$1', ['filter' => 'backofficeAuth:operations.manage,booking.manage']);
         $routes->post('(:segment)/note', 'BookingDetailController::note/$1', $manage);
     });
 
     // FIN-01..04: Keuangan
-    $financeView = ['filter' => 'backofficeAuth:booking.view,payment.verify,payment.refund,booking.manage'];
-    $routes->get('payments', 'FinanceController::payments', $financeView);
-    $routes->get('payments/export', 'FinanceController::exportPayments', $financeView);
-    $routes->get('payments/(:segment)/proof', 'FinanceController::proof/$1', $financeView);
-    $routes->get('payments/(:segment)', 'FinanceController::payment/$1', $financeView);
-    $routes->get('deposits', 'FinanceController::deposits', $financeView);
-    $routes->post('deposits/deduct', 'FinanceController::deductDeposit', ['filter' => 'backofficeAuth:booking.manage']);
-    $routes->post('deposits/(:segment)/close', 'FinanceController::closeDeposit/$1', ['filter' => 'backofficeAuth:booking.manage']);
-    $routes->get('charges', 'FinanceController::charges', $financeView);
-    $routes->post('charges/(:segment)/invoice', 'FinanceController::invoiceCharge/$1', ['filter' => 'backofficeAuth:booking.manage']);
+    $paymentView = ['filter' => 'backofficeAuth:payment.view,payment.verify,payment.refund,booking.manage'];
+    $depositView = ['filter' => 'backofficeAuth:deposit.view,deposit.manage,payment.refund,booking.manage'];
+    $chargeView = ['filter' => 'backofficeAuth:charge.view,charge.manage,booking.manage'];
+    $routes->get('payments', 'FinanceController::payments', $paymentView);
+    $routes->get('payments/export', 'FinanceController::exportPayments', ['filter' => 'backofficeAuth:report.export,booking.manage']);
+    $routes->get('payments/(:segment)/proof', 'FinanceController::proof/$1', $paymentView);
+    $routes->get('payments/(:segment)', 'FinanceController::payment/$1', $paymentView);
+    $routes->get('deposits', 'FinanceController::deposits', $depositView);
+    $routes->post('deposits/deduct', 'FinanceController::deductDeposit', ['filter' => 'backofficeAuth:deposit.manage,booking.manage']);
+    $routes->post('deposits/(:segment)/close', 'FinanceController::closeDeposit/$1', ['filter' => 'backofficeAuth:deposit.manage,booking.manage']);
+    $routes->get('charges', 'FinanceController::charges', $chargeView);
+    $routes->post('charges/(:segment)/invoice', 'FinanceController::invoiceCharge/$1', ['filter' => 'backofficeAuth:charge.manage,booking.manage']);
 
     // OPS-01..05: Operasional
-    $operationsView = ['filter' => 'backofficeAuth:booking.view,booking.manage'];
+    $operationsView = ['filter' => 'backofficeAuth:operations.view,booking.manage'];
     $routes->get('assignments', 'OperationsController::assignments', $operationsView);
-    $routes->post('assignments/(:segment)/reassign', 'OperationsController::reassign/$1', ['filter' => 'backofficeAuth:booking.manage']);
-    $routes->post('assignments/(:segment)/status', 'OperationsController::assignmentStatus/$1', ['filter' => 'backofficeAuth:booking.manage']);
+    $routes->post('assignments/(:segment)/reassign', 'OperationsController::reassign/$1', ['filter' => 'backofficeAuth:operations.manage,booking.manage']);
+    $routes->post('assignments/(:segment)/status', 'OperationsController::assignmentStatus/$1', ['filter' => 'backofficeAuth:operations.manage,booking.manage']);
     $routes->get('handovers', 'OperationsController::handovers', $operationsView);
     $routes->get('handovers/detail/(:segment)', 'OperationsController::handoverDetail/$1', $operationsView);
     $routes->get('handovers/file/(:segment)/signature', 'OperationsController::handoverSignature/$1', $operationsView);
@@ -287,10 +289,10 @@ $routes->group('backoffice', ['namespace' => 'App\Controllers\Backoffice'], stat
     $routes->get('handovers/(:segment)', 'OperationsController::handover/$1', $operationsView);
     $routes->get('damages', 'OperationsController::damages', $operationsView);
     $routes->get('damages/file/(:segment)', 'OperationsController::damageFile/$1', $operationsView);
-    $routes->post('damages/report', 'OperationsController::reportDamage', ['filter' => 'backofficeAuth:booking.manage']);
-    $routes->post('damages/(:segment)/review', 'OperationsController::reviewDamage/$1', ['filter' => 'backofficeAuth:booking.manage']);
-    $routes->post('damages/(:segment)/charge', 'OperationsController::createDamageCharge/$1', ['filter' => 'backofficeAuth:booking.manage']);
-    $routes->post('damages/(:segment)/close', 'OperationsController::closeDamage/$1', ['filter' => 'backofficeAuth:booking.manage']);
+    $routes->post('damages/report', 'OperationsController::reportDamage', ['filter' => 'backofficeAuth:operations.manage,booking.manage']);
+    $routes->post('damages/(:segment)/review', 'OperationsController::reviewDamage/$1', ['filter' => 'backofficeAuth:operations.manage,booking.manage']);
+    $routes->post('damages/(:segment)/charge', 'OperationsController::createDamageCharge/$1', ['filter' => 'backofficeAuth:operations.manage,booking.manage']);
+    $routes->post('damages/(:segment)/close', 'OperationsController::closeDamage/$1', ['filter' => 'backofficeAuth:operations.manage,booking.manage']);
     $routes->get('maintenance', 'OperationsController::maintenance', ['filter' => 'backofficeAuth:resource.view,resource.manage,product.view,product.manage']);
 
         // BOOK-05: Kalender Booking & Resource
@@ -429,11 +431,11 @@ $routes->group('backoffice', ['namespace' => 'App\Controllers\Backoffice'], stat
     // RPT-01..05: Laporan  (route literal sebelum export/(:segment))
     // =====================================================
     $routes->group('reports', static function ($routes) {
-        $view = ['filter' => 'backofficeAuth:report.view,report.finance'];
+        $view = ['filter' => 'backofficeAuth:report.view'];
         $fin  = ['filter' => 'backofficeAuth:report.finance'];
         $exp  = ['filter' => 'backofficeAuth:report.export'];
 
-        $routes->get('/', 'ReportController::index', $view);
+        $routes->get('/', 'ReportController::index', ['filter' => 'backofficeAuth:report.view,report.finance']);
         $routes->get('bookings', 'ReportController::bookings', $view);
         $routes->get('finance', 'ReportController::finance', $fin);
         $routes->get('utilization', 'ReportController::utilizationPage', $view);

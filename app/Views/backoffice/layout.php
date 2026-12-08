@@ -1,4 +1,10 @@
-<?php helper('backoffice'); $nav = $nav ?? ''; ?>
+<?php
+helper('backoffice');
+$nav = $nav ?? '';
+$canPayments = admin_can('payment.view') || admin_can('payment.verify') || admin_can('payment.refund') || admin_can('booking.manage');
+$canDeposits = admin_can('deposit.view') || admin_can('deposit.manage') || admin_can('payment.refund') || admin_can('booking.manage');
+$canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_can('booking.manage');
+?>
 <!DOCTYPE html>
 <html lang="id">
 
@@ -1135,16 +1141,22 @@
         <a href="<?= site_url('backoffice/bookings') ?>" class="<?= $nav === 'booking' ? 'active' : '' ?>">Booking</a>
         <a href="<?= site_url('backoffice/calendar') ?>" class="<?= $nav === 'calendar' ? 'active' : '' ?>">Kalender</a>
         <?php endif; ?>
-        <?php if (admin_can('booking.view') || admin_can('payment.verify') || admin_can('payment.refund') || admin_can('booking.manage')): ?>
+        <?php if ($canPayments || $canDeposits || $canCharges): ?>
         <div class="nav-label">Keuangan</div>
+        <?php if ($canPayments): ?>
         <a href="<?= site_url('backoffice/payments') ?>" class="<?= $nav === 'finance-payments' ? 'active' : '' ?>">Pembayaran</a>
+        <?php endif; ?>
+        <?php if ($canDeposits): ?>
         <a href="<?= site_url('backoffice/deposits') ?>" class="<?= $nav === 'finance-deposits' ? 'active' : '' ?>">Deposit</a>
+        <?php endif; ?>
+        <?php if ($canCharges): ?>
         <a href="<?= site_url('backoffice/charges') ?>" class="<?= $nav === 'finance-charges' ? 'active' : '' ?>">Biaya tambahan</a>
         <?php endif; ?>
-        <?php if (admin_can('booking.view') || admin_can('booking.manage') || admin_can('resource.view') || admin_can('resource.manage')
+        <?php endif; ?>
+        <?php if (admin_can('operations.view') || admin_can('operations.manage') || admin_can('booking.manage') || admin_can('resource.view') || admin_can('resource.manage')
                || admin_can('product.view') || admin_can('product.manage')): ?>
         <div class="nav-label">Operasional</div>
-        <?php if (admin_can('booking.view') || admin_can('booking.manage')): ?>
+        <?php if (admin_can('operations.view') || admin_can('operations.manage') || admin_can('booking.manage')): ?>
         <a href="<?= site_url('backoffice/assignments') ?>" class="<?= $nav === 'ops-assignments' ? 'active' : '' ?>">Assignment</a>
         <a href="<?= site_url('backoffice/handovers') ?>" class="<?= $nav === 'ops-handovers' ? 'active' : '' ?>">Serah terima</a>
         <a href="<?= site_url('backoffice/damages') ?>" class="<?= $nav === 'ops-damages' ? 'active' : '' ?>">Kerusakan / kehilangan</a>

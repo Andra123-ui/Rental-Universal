@@ -55,7 +55,7 @@ class Payment extends BaseController
 
         // Validasi kepemilikan booking untuk customer yang sedang login
         $customerId = (int) session()->get('customer_id');
-        if ($customerId > 0 && (int) $booking['customer_id'] !== $customerId) {
+        if ($customerId <= 0 || (int) $booking['customer_id'] !== $customerId) {
             return redirect()->to('/account/bookings')
                 ->with('error', 'Akses ditolak. Anda tidak berhak membuka halaman pembayaran pesanan ini.');
         }
@@ -148,6 +148,7 @@ class Payment extends BaseController
      */
     public function getSnapToken(string $invoiceNo): ResponseInterface
     {
+        $this->response->setHeader(config('Security')->headerName, csrf_hash());
         $this->availabilityModel->expireStaleBookings();
 
         $booking = $this->bookingModel
@@ -163,7 +164,7 @@ class Payment extends BaseController
 
         // Validasi kepemilikan customer
         $customerId = (int) session()->get('customer_id');
-        if ($customerId > 0 && (int) $booking['customer_id'] !== $customerId) {
+        if ($customerId <= 0 || (int) $booking['customer_id'] !== $customerId) {
             return $this->response->setStatusCode(403)->setJSON([
                 'status'  => 'error',
                 'message' => 'Akses ditolak. Transaksi bukan milik Anda.',
@@ -215,6 +216,7 @@ class Payment extends BaseController
                 'provider'     => 'MIDTRANS',
                 'reference_no' => $snapData['order_id'],
                 'amount'       => $snapData['gross_amount'],
+                'gateway_amount' => $snapData['gross_amount'],
                 'status'       => 'PENDING',
                 'notes'        => 'Snap Token: ' . $snapData['token'],
             ]);
@@ -232,7 +234,7 @@ class Payment extends BaseController
 
             return $this->response->setStatusCode(500)->setJSON([
                 'status'  => 'error',
-                'message' => 'Gagal menghubungkan ke Midtrans: ' . $e->getMessage(),
+                'message' => 'Gagal memproses pembayaran. Silakan coba kembali.',
             ]);
         }
     }
@@ -255,7 +257,7 @@ class Payment extends BaseController
 
         // Validasi kepemilikan
         $customerId = (int) session()->get('customer_id');
-        if ($customerId > 0 && (int) $booking['customer_id'] !== $customerId) {
+        if ($customerId <= 0 || (int) $booking['customer_id'] !== $customerId) {
             return $this->response->setStatusCode(403)->setJSON([
                 'status'  => 'error',
                 'message' => 'Akses ditolak.',
@@ -284,30 +286,57 @@ class Payment extends BaseController
             $midtransStatus = $this->midtransService->checkStatus($latestPayment['reference_no']);
 
             if ($midtransStatus && isset($midtransStatus->transaction_status)) {
+                if (
+                    !is_scalar($midtransStatus->order_id ?? null)
+                    || !is_scalar($midtransStatus->gross_amount ?? null)
+                    || !$this->midtransService->matchesPayment(
+                        $latestPayment,
+                        (string) $midtransStatus->order_id,
+                        (string) $midtransStatus->gross_amount
+                    )
+                ) {
+                    log_message('critical', 'Midtrans status integrity mismatch for Order ID: ' . $latestPayment['reference_no']);
+
+                    return $this->response->setStatusCode(502)->setJSON([
+                        'status'  => 'error',
+                        'message' => 'Status pembayaran belum dapat diverifikasi. Silakan coba kembali.',
+                    ]);
+                }
+
                 $mapped = $this->midtransService->mapStatus(
                     $midtransStatus->transaction_status,
                     $midtransStatus->fraud_status ?? null
                 );
 
                 if ($mapped === 'PAID') {
-                    $this->applyPaymentSuccess($booking, $latestPayment, (array) $midtransStatus);
+                    if (!$this->applyPaymentSuccess($booking, $latestPayment, (array) $midtransStatus)) {
+                        return $this->response->setStatusCode(500)->setJSON([
+                            'status'  => 'error',
+                            'message' => 'Gagal menyimpan status pembayaran. Silakan coba kembali.',
+                        ]);
+                    }
+                    $this->cancelOtherPendingTransactions((int) $booking['id'], (int) $latestPayment['id']);
+
+                    $updatedBooking = $this->bookingModel->find($booking['id']);
 
                     return $this->response->setJSON([
                         'status'         => 'success',
-                        'payment_status' => 'PAID',
-                        'is_paid'        => true,
+                        'payment_status' => $updatedBooking['payment_status'],
+                        'is_paid'        => $updatedBooking['payment_status'] === 'PAID',
                         'invoice_no'     => $invoiceNo,
-                        'booking_status' => 'CONFIRMED',
-                        'message'        => 'Pembayaran berhasil diverifikasi Lunas!',
+                        'booking_status' => $updatedBooking['status'],
+                        'message'        => $updatedBooking['payment_status'] === 'PAID'
+                            ? 'Pembayaran berhasil diverifikasi Lunas!'
+                            : 'Pembayaran berhasil diverifikasi dan saldo booking telah diperbarui.',
                         'data'           => [
                             'method'  => $midtransStatus->payment_type ?? 'Midtrans',
-                            'amount'  => (float) ($midtransStatus->gross_amount ?? $booking['grand_total']),
+                            'amount'  => (float) $midtransStatus->gross_amount,
                             'paid_at' => $midtransStatus->settlement_time ?? date('Y-m-d H:i:s'),
                         ],
                     ]);
-                } elseif ($mapped === 'EXPIRED') {
+                } elseif ($latestPayment['status'] === 'PENDING' && $mapped === 'EXPIRED') {
                     $this->paymentModel->update($latestPayment['id'], ['status' => 'EXPIRED']);
-                } elseif ($mapped === 'FAILED') {
+                } elseif ($latestPayment['status'] === 'PENDING' && $mapped === 'FAILED') {
                     $this->paymentModel->update($latestPayment['id'], ['status' => 'FAILED']);
                 }
             }
@@ -346,7 +375,15 @@ class Payment extends BaseController
      */
     public function finish(string $invoiceNo): ResponseInterface
     {
-        $orderId = $this->request->getPost('order_id');
+        $this->response->setHeader(config('Security')->headerName, csrf_hash());
+        $postedOrderId = $this->request->getPost('order_id');
+        if ($postedOrderId !== null && !is_string($postedOrderId)) {
+            return $this->response->setStatusCode(400)->setJSON([
+                'status'  => 'error',
+                'message' => 'Referensi pembayaran tidak valid.',
+            ]);
+        }
+        $orderId = is_string($postedOrderId) ? trim($postedOrderId) : '';
 
         $booking = $this->bookingModel
             ->where('invoice_no', $invoiceNo)
@@ -361,19 +398,19 @@ class Payment extends BaseController
 
         // Validasi kepemilikan
         $customerId = (int) session()->get('customer_id');
-        if ($customerId > 0 && (int) $booking['customer_id'] !== $customerId) {
+        if ($customerId <= 0 || (int) $booking['customer_id'] !== $customerId) {
             return $this->response->setStatusCode(403)->setJSON([
                 'status'  => 'error',
                 'message' => 'Akses ditolak.',
             ]);
         }
 
-        if (empty($orderId)) {
+        if ($orderId === '') {
             $latestPayment = $this->paymentModel->findLatestByBooking($booking['id']);
-            $orderId = $latestPayment['reference_no'] ?? null;
+            $orderId = (string) ($latestPayment['reference_no'] ?? '');
         }
 
-        if (empty($orderId)) {
+        if ($orderId === '') {
             return $this->response->setJSON([
                 'status'         => 'success',
                 'payment_status' => $booking['payment_status'],
@@ -381,26 +418,60 @@ class Payment extends BaseController
             ]);
         }
 
-        // Verifikasi ke server Midtrans
-        $statusObj = $this->midtransService->checkStatus($orderId);
+        $payment = $this->paymentModel->findByReference($orderId);
+        if (!$payment || (int) $payment['booking_id'] !== (int) $booking['id']) {
+            return $this->response->setStatusCode(404)->setJSON([
+                'status'  => 'error',
+                'message' => 'Transaksi pembayaran tidak ditemukan.',
+            ]);
+        }
+
+        // Verify the persisted payment, not a client-supplied order ID, with Midtrans.
+        $statusObj = $this->midtransService->checkStatus($payment['reference_no']);
         if ($statusObj && isset($statusObj->transaction_status)) {
+            if (
+                !is_scalar($statusObj->order_id ?? null)
+                || !is_scalar($statusObj->gross_amount ?? null)
+                || !$this->midtransService->matchesPayment(
+                    $payment,
+                    (string) $statusObj->order_id,
+                    (string) $statusObj->gross_amount
+                )
+            ) {
+                log_message('critical', 'Midtrans status integrity mismatch for Order ID: ' . $payment['reference_no']);
+
+                return $this->response->setStatusCode(502)->setJSON([
+                    'status'  => 'error',
+                    'message' => 'Status pembayaran belum dapat diverifikasi. Silakan coba kembali.',
+                ]);
+            }
+
             $mapped = $this->midtransService->mapStatus(
                 $statusObj->transaction_status,
                 $statusObj->fraud_status ?? null
             );
 
-            $payment = $this->paymentModel->findByReference($orderId);
             if ($payment && $mapped === 'PAID') {
-                $this->applyPaymentSuccess($booking, $payment, (array) $statusObj);
+                if (!$this->applyPaymentSuccess($booking, $payment, (array) $statusObj)) {
+                    return $this->response->setStatusCode(500)->setJSON([
+                        'status'  => 'error',
+                        'message' => 'Gagal menyimpan status pembayaran. Silakan coba kembali.',
+                    ]);
+                }
+                $this->cancelOtherPendingTransactions((int) $booking['id'], (int) $payment['id']);
+
+                $updatedBooking = $this->bookingModel->find($booking['id']);
 
                 return $this->response->setJSON([
                     'status'         => 'success',
-                    'payment_status' => 'PAID',
-                    'is_paid'        => true,
-                    'message'        => 'Pembayaran Anda berhasil diverifikasi!',
+                    'payment_status' => $updatedBooking['payment_status'],
+                    'is_paid'        => $updatedBooking['payment_status'] === 'PAID',
+                    'message'        => $updatedBooking['payment_status'] === 'PAID'
+                        ? 'Pembayaran Anda berhasil diverifikasi!'
+                        : 'Pembayaran berhasil diverifikasi dan saldo booking telah diperbarui.',
                     'data'           => [
                         'method'  => $statusObj->payment_type ?? 'Midtrans',
-                        'amount'  => (float) ($statusObj->gross_amount ?? $booking['grand_total']),
+                        'amount'  => (float) $statusObj->gross_amount,
                         'paid_at' => $statusObj->settlement_time ?? date('Y-m-d H:i:s'),
                     ],
                 ]);
@@ -436,7 +507,17 @@ class Payment extends BaseController
         }
 
         $notif = json_decode($rawPayload, true);
-        if (!is_array($notif) || empty($notif['order_id']) || empty($notif['signature_key'])) {
+        if (
+            !is_array($notif)
+            || !isset($notif['order_id'], $notif['status_code'], $notif['gross_amount'], $notif['signature_key'])
+            || !is_string($notif['order_id'])
+            || !is_string($notif['status_code'])
+            || !is_string($notif['gross_amount'])
+            || !is_string($notif['signature_key'])
+            || $notif['order_id'] === ''
+            || !preg_match('/\A\d{3}\z/D', $notif['status_code'])
+            || !preg_match('/\A\d+(?:\.\d{1,2})?\z/D', $notif['gross_amount'])
+        ) {
             return $this->response->setStatusCode(400)->setJSON([
                 'status'  => 'error',
                 'message' => 'Invalid notification payload.',
@@ -458,18 +539,8 @@ class Payment extends BaseController
             ]);
         }
 
-        // 2. Ambil payment berdasarkan Order ID
+        // Resolve only the exact payment reference; never fall back to another payment for the invoice.
         $payment = $this->paymentModel->findByReference($orderId);
-        if (!$payment) {
-            // Coba ambil dari pola invoice_no di dalam orderId (ORD-{invoice_no}-{suffix})
-            if (preg_match('/^ORD-(INV-[A-Za-z0-9\-]+)-[0-9]+$/', $orderId, $matches)) {
-                $invNo = $matches[1];
-                $booking = $this->bookingModel->where('invoice_no', $invNo)->first();
-                if ($booking) {
-                    $payment = $this->paymentModel->findLatestByBooking($booking['id']);
-                }
-            }
-        }
 
         if (!$payment) {
             log_message('error', 'Midtrans Webhook: Payment not found for Order ID: ' . $orderId);
@@ -488,13 +559,46 @@ class Payment extends BaseController
             ]);
         }
 
-        // 3. Map status dari Midtrans
-        $txStatus    = $notif['transaction_status'] ?? '';
-        $fraudStatus = $notif['fraud_status'] ?? null;
+        if (!$this->midtransService->matchesPayment($payment, $orderId, $grossAmount)) {
+            log_message('critical', 'Midtrans notification amount mismatch for Order ID: ' . $orderId);
+
+            return $this->response->setStatusCode(409)->setJSON([
+                'status'  => 'error',
+                'message' => 'Notification does not match the stored payment.',
+            ]);
+        }
+
+        // Signature does not cover transaction_status; retrieve the authoritative state from Midtrans.
+        $statusObj = $this->midtransService->checkStatus($orderId);
+        if (
+            !$statusObj
+            || !isset($statusObj->transaction_status)
+            || !is_scalar($statusObj->order_id ?? null)
+            || !is_scalar($statusObj->gross_amount ?? null)
+            || !$this->midtransService->matchesPayment(
+                $payment,
+                (string) $statusObj->order_id,
+                (string) $statusObj->gross_amount
+            )
+        ) {
+            log_message('error', 'Midtrans notification status could not be verified for Order ID: ' . $orderId);
+
+            return $this->response->setStatusCode(503)->setJSON([
+                'status'  => 'error',
+                'message' => 'Payment status could not be verified. Please retry the notification.',
+            ]);
+        }
+
+        // Use the status retrieved server-to-server, not the unsigned notification field.
+        $txStatus    = (string) $statusObj->transaction_status;
+        $fraudStatus = isset($statusObj->fraud_status) ? (string) $statusObj->fraud_status : null;
         $mapped      = $this->midtransService->mapStatus($txStatus, $fraudStatus);
 
-        // 4. Idempotency Check: jika sudah PAID dan notifikasi berikutnya masuk, tetap sukses tanpa duplikasi
-        if ($booking['payment_status'] === 'PAID' && $mapped === 'PAID') {
+        // A repeated or stale event must never downgrade an already-paid order.
+        if ($payment['status'] === 'PAID') {
+            if ($mapped === 'PAID') {
+                $this->cancelOtherPendingTransactions((int) $booking['id'], (int) $payment['id']);
+            }
             return $this->response->setJSON([
                 'status'  => 'success',
                 'message' => 'Transaction already processed as PAID.',
@@ -505,12 +609,14 @@ class Payment extends BaseController
         $db = \Config\Database::connect();
         $db->transStart();
 
-        $paymentMethod  = $notif['payment_type'] ?? 'MIDTRANS';
-        $provider       = $notif['bank'] ?? ($notif['issuer'] ?? 'MIDTRANS');
-        $settlementTime = $notif['settlement_time'] ?? date('Y-m-d H:i:s');
-
         if ($mapped === 'PAID') {
-            $this->applyPaymentSuccess($booking, $payment, $notif);
+            if (!$this->applyPaymentSuccess($booking, $payment, (array) $statusObj)) {
+                $db->transRollback();
+                return $this->response->setStatusCode(500)->setJSON([
+                    'status'  => 'error',
+                    'message' => 'Database transaction failed.',
+                ]);
+            }
         } elseif ($mapped === 'FAILED') {
             $this->paymentModel->update($payment['id'], [
                 'status' => 'FAILED',
@@ -546,6 +652,10 @@ class Payment extends BaseController
             ]);
         }
 
+        if ($mapped === 'PAID') {
+            $this->cancelOtherPendingTransactions((int) $booking['id'], (int) $payment['id']);
+        }
+
         return $this->response->setJSON([
             'status'  => 'success',
             'message' => 'Webhook notification processed successfully.',
@@ -563,38 +673,86 @@ class Payment extends BaseController
     /**
      * Helper privat: Terapkan keberhasilan pembayaran ke database secara atomik
      */
-    protected function applyPaymentSuccess(array $booking, array $payment, array $midtransData = []): void
+    protected function applyPaymentSuccess(array $booking, array $payment, array $midtransData = []): bool
     {
         $paymentMethod  = $midtransData['payment_type'] ?? ($payment['method'] ?: 'MIDTRANS');
         $provider       = $midtransData['bank'] ?? ($midtransData['issuer'] ?? 'MIDTRANS');
         $settlementTime = $midtransData['settlement_time'] ?? date('Y-m-d H:i:s');
+        $db = \Config\Database::connect();
 
-        // 1. Update Payment row
-        $this->paymentModel->update($payment['id'], [
-            'status'   => 'PAID',
-            'paid_at'  => $settlementTime,
-            'method'   => strtoupper($paymentMethod),
-            'provider' => strtoupper($provider),
-            'notes'    => 'Midtrans ' . $paymentMethod . ' (Order ID: ' . ($payment['reference_no'] ?? '') . ')',
-        ]);
+        $db->transStart();
 
-        // 2. Update Booking: payment_status = PAID, balance_due = 0, paid_total = grand_total
-        $bookingUpdate = [
-            'payment_status' => 'PAID',
-            'paid_total'     => $booking['grand_total'],
-            'balance_due'    => 0,
-        ];
+        if (($payment['status'] ?? '') !== 'PAID') {
+            if ($db->DBDriver === 'MySQLi') {
+                $db->query(
+                    'SELECT id FROM ' . $db->protectIdentifiers('bookings') . ' WHERE id = ? FOR UPDATE',
+                    [(int) $booking['id']]
+                );
+            }
 
-        // Jika status PENDING, naikkan ke CONFIRMED
-        $oldStatus = $booking['status'];
-        if ($oldStatus === 'PENDING') {
-            $bookingUpdate['status'] = 'CONFIRMED';
+            $grossAmount = round((float) ($payment['gateway_amount'] ?? $payment['amount']), 2);
+            $depositReceived = (float) ($db->table('payments')->selectSum('amount', 'total')
+                ->where('booking_id', (int) $booking['id'])
+                ->where('payment_type', 'DEPOSIT')
+                ->where('direction', 'IN')
+                ->where('status', 'PAID')
+                ->get()->getRow('total') ?? 0);
+            $depositOutstanding = max(0.0, (float) ($booking['deposit_total'] ?? 0) - $depositReceived);
+            $allocation = \App\Libraries\BookingMoney::splitDepositPayment($grossAmount, $depositOutstanding);
+            $now = date('Y-m-d H:i:s');
+
+            $update = [
+                'payment_type'   => $allocation['rental'] > 0 ? 'RENTAL_PAYMENT' : 'DEPOSIT',
+                'amount'         => $allocation['rental'] > 0 ? $allocation['rental'] : $allocation['deposit'],
+                'gateway_amount' => $grossAmount,
+                'status'         => 'PAID',
+                'paid_at'        => $settlementTime,
+                'method'         => strtoupper((string) $paymentMethod),
+                'provider'       => strtoupper((string) $provider),
+                'notes'          => 'Midtrans ' . $paymentMethod . ' (Order ID: ' . ($payment['reference_no'] ?? '') . ')',
+                'updated_at'     => $now,
+            ];
+            $db->table('payments')->where('id', (int) $payment['id'])
+                ->where('status', 'PENDING')->update($update);
+
+            if ($db->affectedRows() === 0) {
+                $current = $db->table('payments')->where('id', (int) $payment['id'])->get()->getRowArray();
+                if (!$current || $current['status'] !== 'PAID') {
+                    $db->transRollback();
+                    return false;
+                }
+            } elseif ($allocation['deposit'] > 0 && $allocation['rental'] > 0) {
+                $db->table('payments')->insert([
+                    'booking_id'          => (int) $booking['id'],
+                    'payment_no'          => 'PAY-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(5))),
+                    'payment_type'        => 'DEPOSIT',
+                    'direction'           => 'IN',
+                    'method'              => strtoupper((string) $paymentMethod),
+                    'provider'            => strtoupper((string) $provider),
+                    'reference_no'        => null,
+                    'amount'              => $allocation['deposit'],
+                    'gateway_amount'      => $grossAmount,
+                    'status'              => 'PAID',
+                    'paid_at'             => $settlementTime,
+                    'received_by_user_id' => null,
+                    'notes'               => 'Alokasi deposit Midtrans Order ID: ' . ($payment['reference_no'] ?? ''),
+                    'created_at'          => $now,
+                    'updated_at'          => $now,
+                ]);
+            }
         }
 
-        $this->bookingModel->update($booking['id'], $bookingUpdate);
+        // Recalculate from payment rows to keep partial and repeated notifications consistent.
+        (new \App\Libraries\BookingMoney($db))->recalc((int) $booking['id']);
+        $updatedBooking = $this->bookingModel->find($booking['id']);
+        if (!$updatedBooking) {
+            $db->transRollback();
+            return false;
+        }
 
         // 3. Catat history perubahan status booking jika status berubah
-        if ($oldStatus === 'PENDING') {
+        if ($booking['status'] === 'PENDING' && $updatedBooking['payment_status'] === 'PAID') {
+            $this->bookingModel->update($booking['id'], ['status' => 'CONFIRMED']);
             $this->historyModel->insert([
                 'booking_id'         => $booking['id'],
                 'old_status'         => 'PENDING',
@@ -603,6 +761,43 @@ class Payment extends BaseController
                 'note'               => 'Pembayaran lunas diverifikasi via Midtrans (' . strtoupper($paymentMethod) . ')',
                 'changed_at'         => $settlementTime,
             ]);
+        }
+
+        $db->transComplete();
+
+        return $db->transStatus() !== false;
+    }
+
+    /**
+     * Best-effort cancel other open gateway orders after one order has settled.
+     * Keep local records pending when Midtrans cannot confirm cancellation.
+     */
+    private function cancelOtherPendingTransactions(int $bookingId, int $paidPaymentId): void
+    {
+        $db = \Config\Database::connect();
+        $pending = $db->table('payments')
+            ->where('booking_id', $bookingId)
+            ->where('provider', 'MIDTRANS')
+            ->where('status', 'PENDING')
+            ->where('id !=', $paidPaymentId)
+            ->where('reference_no !=', '')
+            ->get()->getResultArray();
+
+        foreach ($pending as $payment) {
+            $orderId = (string) $payment['reference_no'];
+            if (!$this->midtransService->cancelTransaction($orderId)) {
+                log_message('warning', 'Could not cancel competing Midtrans order ' . $orderId . ' after payment #' . $paidPaymentId . ' settled.');
+                continue;
+            }
+
+            $db->table('payments')
+                ->where('id', (int) $payment['id'])
+                ->where('status', 'PENDING')
+                ->update([
+                    'status'     => 'FAILED',
+                    'notes'      => mb_substr(trim((string) ($payment['notes'] ?? '') . ' Dibatalkan karena transaksi lain berhasil dibayar.'), 0, 255),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
         }
     }
 }

@@ -6,6 +6,7 @@ use Config\Midtrans as MidtransConfig;
 use Exception;
 use Midtrans\Snap;
 use Midtrans\Transaction;
+use Throwable;
 
 class MidtransService
 {
@@ -37,10 +38,8 @@ class MidtransService
             throw new Exception('Nominal transaksi tidak valid.');
         }
 
-        // Generate Order ID yang unik dan terlindungi dari duplikasi retry Midtrans
-        // Format: ORD-{invoice_no}-{timestamp_suffix}
-        $timestampSuffix = substr((string) time(), -6);
-        $orderId = 'ORD-' . $booking['invoice_no'] . '-' . $timestampSuffix;
+        // A random suffix prevents concurrent retries for the same booking from reusing an order ID.
+        $orderId = 'ORD-' . $booking['invoice_no'] . '-' . bin2hex(random_bytes(5));
 
         // Customer snapshot data
         $custName  = trim((string) ($booking['customer_name_snapshot'] ?? 'Pelanggan'));
@@ -129,6 +128,44 @@ class MidtransService
         $expectedSignature = hash('sha512', $orderId . $statusCode . $grossAmount . $serverKey);
 
         return hash_equals($expectedSignature, $signature);
+    }
+
+    /**
+     * Ensure a gateway response refers to the exact persisted payment and amount.
+     */
+    public function matchesPayment(array $payment, string $orderId, string $grossAmount): bool
+    {
+        $referenceNo = (string) ($payment['reference_no'] ?? '');
+        $paymentAmount = $payment['gateway_amount'] ?? $payment['amount'] ?? null;
+
+        if (
+            $orderId === ''
+            || $referenceNo !== $orderId
+            || !is_numeric($paymentAmount)
+            || !is_finite((float) $paymentAmount)
+            || !preg_match('/\A\d+(?:\.\d{1,2})?\z/D', $grossAmount)
+        ) {
+            return false;
+        }
+
+        return number_format((float) $paymentAmount, 2, '.', '')
+            === number_format((float) $grossAmount, 2, '.', '');
+    }
+
+    /**
+     * Cancel an unsettled Midtrans transaction.
+     */
+    public function cancelTransaction(string $orderId): bool
+    {
+        try {
+            $this->config->initSdk();
+
+            return (string) Transaction::cancel($orderId) === '200';
+        } catch (Throwable $e) {
+            log_message('error', 'Midtrans cancellation failed for Order ID ' . $orderId . ': ' . $e->getMessage());
+
+            return false;
+        }
     }
 
     /**

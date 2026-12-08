@@ -64,4 +64,26 @@ class CustomerDocumentModel extends Model
             ->where('customer_id', $customerId)
             ->first();
     }
+
+    /**
+     * Ambil satu dokumen untuk tinjauan backoffice berdasarkan ID dokumen.
+     */
+    public function findForVerification(int $documentId, ?int $branchId = null): ?array
+    {
+        $query = $this->db->table('customer_documents d')
+            ->select('d.id AS doc_id, d.document_type AS id_type, d.document_number AS id_number, d.file_path AS id_file_path, d.expires_at AS id_expires_at, d.verification_status AS id_verification_status, d.reject_reason AS id_reject_reason, d.created_at AS doc_created_at, d.updated_at AS doc_updated_at, d.notes AS doc_notes, c.id AS customer_id, c.name, c.phone, c.profile_photo')
+            ->join('customers c', 'c.id = d.customer_id')
+            ->where('d.id', $documentId);
+
+        if ($branchId !== null) {
+            $bookingsTable = $this->db->prefixTable('bookings');
+            $query->where(
+                "EXISTS (SELECT 1 FROM {$bookingsTable} bx WHERE bx.customer_id = d.customer_id AND bx.branch_id = {$branchId})",
+                null,
+                false
+            );
+        }
+
+        return $query->get(1)->getRowArray();
+    }
 }

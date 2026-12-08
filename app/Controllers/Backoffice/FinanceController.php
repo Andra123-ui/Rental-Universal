@@ -33,14 +33,15 @@ class FinanceController extends BaseController
 
         foreach ($rows['rows'] as &$row) {
             $row['detail_url'] = site_url('backoffice/payments/' . id_encode((int) $row['id']));
-            $row['booking_url'] = site_url('backoffice/bookings/' . id_encode((int) $row['booking_id']));
+            $row['booking_url'] = (admin_can('booking.view') || admin_can('booking.manage'))
+                ? site_url('backoffice/bookings/' . id_encode((int) $row['booking_id'])) : null;
         }
         unset($row);
 
         $stats = $this->paymentQuery($f, "COUNT(*) AS total_rows, COALESCE(SUM(p.amount), 0) AS total_amount,
                 COALESCE(SUM(CASE WHEN p.status = 'PAID' AND p.direction = 'IN' THEN p.amount ELSE 0 END), 0) AS paid_amount,
-                SUM(CASE WHEN p.status = 'PENDING' THEN 1 ELSE 0 END) AS pending_count,
-                COALESCE(SUM(CASE WHEN p.status = 'PENDING' THEN p.amount ELSE 0 END), 0) AS pending_amount")
+                SUM(CASE WHEN p.status = 'PENDING' AND b.payment_status <> 'PAID' THEN 1 ELSE 0 END) AS pending_count,
+                COALESCE(SUM(CASE WHEN p.status = 'PENDING' AND b.payment_status <> 'PAID' THEN p.amount ELSE 0 END), 0) AS pending_amount")
             ->get()->getRowArray();
 
         $rows['stats'] = $stats ?: ['total_rows' => 0, 'total_amount' => 0, 'paid_amount' => 0, 'pending_count' => 0, 'pending_amount' => 0];
@@ -48,7 +49,7 @@ class FinanceController extends BaseController
         $rows['branchId'] = $this->branchId;
         $rows['branchOptions'] = $this->branchOptions();
         $rows['bookingOptions'] = $this->paymentBookingOptions();
-        $rows['canCreatePayment'] = admin_can('booking.manage');
+        $rows['canCreatePayment'] = admin_can('payment.manage') || admin_can('booking.manage');
         $rows['canRefund'] = admin_can('payment.refund') || admin_can('booking.manage');
         $rows['canVerify'] = admin_can('payment.verify') || admin_can('booking.manage');
         $rows['exportUrl'] = site_url('backoffice/payments/export') . ($this->request->getServer('QUERY_STRING') ? '?' . $this->request->getServer('QUERY_STRING') : '');
@@ -100,7 +101,8 @@ class FinanceController extends BaseController
 
         $query = $this->conn->table('payments p')
             ->select('p.*, b.id AS booking_id, b.invoice_no, b.customer_name_snapshot, b.customer_phone_snapshot,
-                b.status AS booking_status, b.grand_total, b.paid_total, b.balance_due, b.branch_id, br.branch_name,
+                b.status AS booking_status, b.payment_status AS booking_payment_status,
+                b.grand_total, b.paid_total, b.balance_due, b.branch_id, br.branch_name,
                 u.name AS received_by')
             ->join('bookings b', 'b.id = p.booking_id')
             ->join('branches br', 'br.id = b.branch_id', 'left')
@@ -120,7 +122,8 @@ class FinanceController extends BaseController
             'title'       => 'Detail Pembayaran',
             'nav'         => 'finance-payments',
             'payment'     => $payment,
-            'bookingUrl'  => site_url('backoffice/bookings/' . $bookingSeg),
+            'bookingUrl'  => (admin_can('booking.view') || admin_can('booking.manage'))
+                ? site_url('backoffice/bookings/' . $bookingSeg) : null,
             'proofUrl'    => $payment['proof_path'] ? site_url('backoffice/payments/' . $paymentSeg . '/proof') : null,
             'verifyUrl'   => site_url('backoffice/bookings/' . $bookingSeg . '/payment/' . $paymentSeg . '/verify'),
             'rejectUrl'   => site_url('backoffice/bookings/' . $bookingSeg . '/payment/' . $paymentSeg . '/reject'),
@@ -239,7 +242,8 @@ class FinanceController extends BaseController
 
         foreach ($rows['rows'] as &$row) {
             $row['booking_enc'] = id_encode((int) $row['id']);
-            $row['booking_url'] = site_url('backoffice/bookings/' . $row['booking_enc']);
+            $row['booking_url'] = (admin_can('booking.view') || admin_can('booking.manage'))
+                ? site_url('backoffice/bookings/' . $row['booking_enc']) : null;
             $row['payment_url'] = site_url('backoffice/bookings/' . $row['booking_enc'] . '/payment');
             $row['deduct_url'] = site_url('backoffice/deposits/deduct');
             $row['close_url'] = site_url('backoffice/deposits/' . $row['booking_enc'] . '/close');
@@ -269,7 +273,7 @@ class FinanceController extends BaseController
             unset($row);
         }
 
-        $rows['canManage'] = admin_can('booking.manage');
+        $rows['canManage'] = admin_can('deposit.manage') || admin_can('booking.manage');
         $rows['canRefund'] = admin_can('payment.refund') || admin_can('booking.manage');
         return view('backoffice/finance/deposits', $rows);
     }
@@ -305,7 +309,8 @@ class FinanceController extends BaseController
                 $row['linked_damage_id'] = (int) $match[1];
                 $row['description'] = preg_replace('/^\[DAMAGE:\d+\]\s*/', '', (string) $row['description']);
             }
-            $row['booking_url'] = site_url('backoffice/bookings/' . id_encode((int) $row['booking_id']));
+            $row['booking_url'] = (admin_can('booking.view') || admin_can('booking.manage'))
+                ? site_url('backoffice/bookings/' . id_encode((int) $row['booking_id'])) : null;
             $row['invoice_action'] = site_url('backoffice/charges/' . id_encode((int) $row['id']) . '/invoice');
             $row['void_action'] = site_url('backoffice/bookings/' . id_encode((int) $row['booking_id'])
                 . '/charge/' . id_encode((int) $row['id']) . '/void');
@@ -314,7 +319,7 @@ class FinanceController extends BaseController
 
         $rows['bookingOptions'] = $this->chargeBookingOptions();
         $rows['bookingChargeUrl'] = site_url('backoffice/bookings/__BOOKING__/charge');
-        $rows['canManage'] = admin_can('booking.manage');
+        $rows['canManage'] = admin_can('charge.manage') || admin_can('booking.manage');
 
         return view('backoffice/finance/charges', $rows);
     }
@@ -322,7 +327,7 @@ class FinanceController extends BaseController
     public function invoiceCharge(string $seg)
     {
         $this->boot();
-        if (!admin_can('booking.manage')) {
+        if (!admin_can('charge.manage') && !admin_can('booking.manage')) {
             return redirect()->back()->with('error', 'Anda tidak memiliki izin untuk mengubah status biaya.');
         }
 
@@ -366,7 +371,7 @@ class FinanceController extends BaseController
     public function deductDeposit()
     {
         $this->boot();
-        if (!admin_can('booking.manage')) {
+        if (!admin_can('deposit.manage') && !admin_can('booking.manage')) {
             return redirect()->back()->with('error', 'Anda tidak memiliki izin untuk mencatat potongan deposit.');
         }
 
@@ -430,7 +435,7 @@ class FinanceController extends BaseController
     public function closeDeposit(string $seg)
     {
         $this->boot();
-        if (!admin_can('booking.manage')) {
+        if (!admin_can('deposit.manage') && !admin_can('booking.manage')) {
             return redirect()->back()->with('error', 'Anda tidak memiliki izin menutup deposit.');
         }
         $bookingId = id_decode($seg);
@@ -519,7 +524,7 @@ class FinanceController extends BaseController
 
     private function paymentQuery(array $filters, string $select = 'p.id, p.payment_no, p.payment_type, p.direction, p.method, p.amount, p.status, p.paid_at,
                 p.created_at, p.reference_no, p.provider, p.proof_path, b.id AS booking_id, b.invoice_no,
-                b.customer_name_snapshot, br.branch_name'): BaseBuilder
+                b.customer_name_snapshot, b.payment_status AS booking_payment_status, br.branch_name'): BaseBuilder
     {
         $builder = $this->conn->table('payments p')
             ->select($select, false)

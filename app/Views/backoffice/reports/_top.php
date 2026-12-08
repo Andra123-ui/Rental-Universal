@@ -49,6 +49,9 @@ $base = site_url($tabs[$rpt][1]);
         if ($key === 'finance' && !$canFinance) {
             continue;
         }
+        if (in_array($key, ['bookings', 'utilization', 'customers'], true) && !admin_can('report.view')) {
+            continue;
+        }
         $qs = http_build_query(array_filter(['from' => $f['from'], 'to' => $f['to'], 'branch' => $lockBranch ? null : $f['branch']]));
     ?>
     <a class="tab tab-link <?= $rpt === $key ? 'active' : '' ?>" href="<?= site_url($uri) . ($qs ? '?' . esc($qs) : '') ?>"><?= esc($label) ?></a>

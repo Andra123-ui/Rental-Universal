@@ -222,7 +222,7 @@ class AuthController extends BaseController
             }
 
             $lastErr = $this->otpService->getLastError() ?? 'Unknown error';
-            log_message('error', "Gagal mengirim OTP WhatsApp ke {$phone}: {$lastErr}");
+            log_message('error', 'Gagal mengirim OTP WhatsApp ke ' . $this->otpService->maskPhone($phone) . ': ' . $lastErr);
 
             if ($this->wantsJson()) {
                 return $this->jsonResponse([
