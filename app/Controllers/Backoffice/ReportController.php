@@ -4,6 +4,8 @@ namespace App\Controllers\Backoffice;
 
 use App\Controllers\BaseController;
 use CodeIgniter\Exceptions\PageNotFoundException;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 
 /**
  * RPT-01 Dashboard Laporan      GET /backoffice/reports
@@ -11,7 +13,7 @@ use CodeIgniter\Exceptions\PageNotFoundException;
  * RPT-03 Laporan Keuangan       GET /backoffice/reports/finance
  * RPT-04 Utilisasi Resource     GET /backoffice/reports/utilization
  * RPT-05 Laporan Customer       GET /backoffice/reports/customers
- * Export CSV                    GET /backoffice/reports/export/{summary|bookings|finance|utilization|customers}
+ * Export PDF                    GET /backoffice/reports/export/{summary|bookings|finance|utilization|customers}
  *
  * DEFINISI (dipakai konsisten di semua laporan):
  *  - Booking dihitung per tanggal DIBUAT (bookings.created_at).
@@ -242,7 +244,7 @@ class ReportController extends BaseController
     }
 
     // ===================================================================
-    // Export CSV
+    // Export PDF
     // ===================================================================
     public function export(string $key)
     {
@@ -274,10 +276,10 @@ class ReportController extends BaseController
                 $data[] = ['Customer aktif', $s['active_customers']];
                 $data[] = ['Customer repeat (>=2 booking)', $s['repeat_customers']];
                 if ($this->canFinance()) {
-                    $data[] = ['Nilai sewa (di luar deposit)', $s['revenue']];
-                    $data[] = ['Kas masuk sewa', $s['cash_in']];
-                    $data[] = ['Refund sewa', $s['refund']];
-                    $data[] = ['Outstanding', $s['outstanding']];
+                    $data[] = ['Nilai sewa (di luar deposit)', rpt_rp($s['revenue'])];
+                    $data[] = ['Kas masuk sewa', rpt_rp($s['cash_in'])];
+                    $data[] = ['Refund sewa', rpt_rp($s['refund'])];
+                    $data[] = ['Outstanding', rpt_rp($s['outstanding'])];
                 }
                 $data[] = ['Utilisasi (%)', $this->utilization($f, [], false)['summary']['pct']];
                 break;
@@ -287,7 +289,7 @@ class ReportController extends BaseController
                 $head = ['Invoice', 'Dibuat', 'Customer', 'Sumber', 'Mulai', 'Selesai', 'Status', 'Status Bayar', 'Nilai Sewa', 'Grand Total', 'Cabang'];
                 foreach ($this->rows($this->bookingListSql($w) . ' LIMIT ' . self::EXPORT_MAX, $p) as $r) {
                     $data[] = [$r['invoice_no'], $r['created_at'], $r['customer_name_snapshot'], $r['booking_source'], $r['start_at'], $r['end_at'],
-                        $r['status'], $r['payment_status'], $r['rental_total'], $r['grand_total'], $r['branch_name'] ?? ''];
+                        $r['status'], $r['payment_status'], rpt_rp($r['rental_total']), rpt_rp($r['grand_total']), $r['branch_name'] ?? ''];
                 }
                 break;
 
@@ -296,7 +298,7 @@ class ReportController extends BaseController
                 $head = ['No Pembayaran', 'Dibayar', 'Invoice', 'Customer', 'Tipe', 'Arah', 'Metode', 'Nominal', 'Status', 'Cabang'];
                 foreach ($this->rows($this->paymentListSql($d['w']) . ' LIMIT ' . self::EXPORT_MAX, $d['p']) as $r) {
                     $data[] = [$r['payment_no'], $r['paid_at'], $r['invoice_no'], $r['customer_name_snapshot'], $r['payment_type'],
-                        $r['direction'], $r['method'], $r['amount'], $r['status'], $r['branch_name'] ?? ''];
+                        $r['direction'], $r['method'], rpt_rp($r['amount']), $r['status'], $r['branch_name'] ?? ''];
                 }
                 break;
 
@@ -313,20 +315,43 @@ class ReportController extends BaseController
                 $head = ['Nama', 'Telepon (disamarkan)', 'Status Akun', 'Telepon Terverifikasi', 'Booking (periode)', 'Nilai Sewa (periode)', 'Booking Terakhir', 'Login Terakhir'];
                 foreach ($this->customerRows($f, $this->customerFilters(), self::EXPORT_MAX, 0) as $r) {
                     $data[] = [$r['name'], rpt_mask_phone($r['phone'], '***'), $r['acc_status'] ?: 'TANPA AKUN',
-                        $r['phone_verified_at'] ? 'YA' : 'TIDAK', $r['bookings'], $r['value'], $r['last_booking'], $r['last_login_at']];
+                        $r['phone_verified_at'] ? 'YA' : 'TIDAK', $r['bookings'], rpt_rp($r['value']), $r['last_booking'], $r['last_login_at']];
                 }
                 break;
         }
 
-        $fh = fopen('php://temp', 'r+');
-        fwrite($fh, "\xEF\xBB\xBF");
-        fputcsv($fh, $head, ',', '"', '\\');
-        foreach ($data as $row) {
-            fputcsv($fh, array_map([$this, 'csvCell'], $row), ',', '"', '\\');
+        $titles = [
+            'summary'     => 'Dashboard Laporan',
+            'bookings'    => 'Laporan Booking',
+            'finance'     => 'Laporan Keuangan',
+            'utilization' => 'Utilisasi Resource',
+            'customers'   => 'Laporan Customer',
+        ];
+
+        $branchName = 'Semua cabang';
+        if ($f['branch']) {
+            $branch = $this->conn->table('branches')->select('branch_name')->where('id', $f['branch'])->get()->getRowArray();
+            $branchName = $branch['branch_name'] ?? 'Cabang #' . $f['branch'];
         }
-        rewind($fh);
-        $csv = stream_get_contents($fh);
-        fclose($fh);
+
+        $html = view('backoffice/reports/export_pdf', [
+            'title'      => $titles[$key],
+            'key'        => $key,
+            'f'          => $f,
+            'branchName' => $branchName,
+            'head'       => $head,
+            'data'       => $data,
+        ]);
+
+        $options = new Options();
+        $options->set('isRemoteEnabled', false);
+        $options->set('defaultFont', 'DejaVu Sans');
+
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->setPaper('A4', 'landscape');
+        $dompdf->render();
+        $pdf = $dompdf->output();
 
         $this->conn->table('activity_logs')->insert([
             'user_id'     => (int) session()->get('admin_id'),
@@ -334,13 +359,18 @@ class ReportController extends BaseController
             'module'      => 'report',
             'entity_type' => null,
             'entity_id'   => null,
-            'action'      => 'export',
-            'description' => 'Export laporan ' . $key . ' ' . $f['from'] . ' s/d ' . $f['to'] . ' (' . count($data) . ' baris)',
+            'action'      => 'export_pdf',
+            'description' => 'Export PDF laporan ' . $key . ' ' . $f['from'] . ' s/d ' . $f['to'] . ' (' . count($data) . ' baris)',
             'ip_address'  => $this->request->getIPAddress(),
             'user_agent'  => mb_substr((string) $this->request->getUserAgent(), 0, 500),
         ]);
 
-        return $this->response->download('laporan-' . $key . '-' . date('Ymd-His') . '.csv', $csv);
+        $filename = 'laporan-' . $key . '-' . $f['from'] . '-sd-' . $f['to'] . '.pdf';
+        return $this->response
+            ->setHeader('Content-Type', 'application/pdf')
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->setStatusCode(200)
+            ->setBody($pdf);
     }
 
     // ===================================================================
@@ -948,7 +978,7 @@ class ReportController extends BaseController
         $today = date('Y-m-d');
         return [
             'title'      => $title,
-            'nav'        => 'laporan',
+            'nav'        => 'laporan-' . $rpt,
             'rpt'        => $rpt,
             'f'          => $f,
             'extra'      => $extra,

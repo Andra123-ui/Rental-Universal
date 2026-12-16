@@ -200,7 +200,7 @@ class FinanceController extends BaseController
             ELSE 'HELD' END";
 
         $builder = $this->conn->table('bookings b')
-            ->select("b.id, b.invoice_no, b.customer_name_snapshot, b.created_at, b.deposit_total, b.branch_id,
+            ->select("b.id, b.invoice_no, b.customer_name_snapshot, b.created_at, b.deposit_total, b.balance_due, b.branch_id,
                 {$heldExpr} AS held, {$outExpr} AS refunded, {$withheldExpr} AS withheld,
                 {$dueExpr} AS deposit_due, {$pendingExpr} AS pending, {$statusExpr} AS deposit_status,
                 GROUP_CONCAT(p.payment_no ORDER BY p.id SEPARATOR ', ') AS payment_refs,
@@ -218,6 +218,7 @@ class FinanceController extends BaseController
                 'b.customer_name_snapshot',
                 'b.created_at',
                 'b.deposit_total',
+                'b.balance_due',
                 'b.branch_id',
                 'd.withheld',
                 'd.deduction_reason',

@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Libraries\BookingDateRange;
 use App\Models\CatalogItemModel;
 use App\Models\AvailabilityModel;
 
@@ -9,24 +10,9 @@ class Cart extends BaseController
 {
     protected const SESSION_KEY = 'rental_cart';
 
-    /**
-     * FUNGSI BARU: Sama seperti di Checkout, untuk memotong waktu.
-     */
-         private function normalizeDates(array $product, string $startAt, string $endAt): array
+    private function normalizeDates(array $product, string $startAt, string $endAt): array
     {
-        $pricingUnit = $product['pricing_unit'] ?? 'DAY';
-        
-        // Jika pakai DAY (Hari) atau FULL_DAY, paksa jadi 00:00 - 23:59
-        if (in_array($pricingUnit, ['DAY', 'FULL_DAY'])) {
-            $startDate = date('Y-m-d', strtotime($startAt));
-            
-            $newStart = $startDate . ' 00:00:00';
-            $newEnd   = $startDate . ' 23:59:59';
-            
-            return [$newStart, $newEnd];
-        }
-        
-        return [$startAt, $endAt];
+        return BookingDateRange::normalize($product, $startAt, $endAt);
     }
 
     public function index()

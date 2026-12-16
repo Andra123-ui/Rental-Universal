@@ -58,7 +58,7 @@
                         <?php else: ?>
                         <details class="form-box"><summary>Selesaikan</summary><form method="post" action="<?= esc($row['status_url'], 'attr') ?>" onsubmit="return confirm('Tandai maintenance selesai?')">
                             <?= csrf_field() ?><input type="hidden" name="status" value="DONE">
-                            <label>Biaya akhir</label><input type="number" name="cost" min="0" step="1" value="<?= esc((string) $row['cost'], 'attr') ?>">
+                            <label>Biaya akhir</label><input type="number" name="cost" min="0" step="1" value="<?= esc((string) (int) $row['cost'], 'attr') ?>" data-rupiah>
                             <label>Meter akhir</label><input type="number" name="meter_value" min="0" step="0.01" value="<?= esc((string) ($row['meter_value'] ?? ''), 'attr') ?>">
                             <button class="btn btn-primary btn-sm" type="submit">Selesaikan</button>
                         </form></details>

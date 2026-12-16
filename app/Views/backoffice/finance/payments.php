@@ -40,9 +40,10 @@
         <?= csrf_field() ?>
         <input type="hidden" name="return_to_payments" value="1">
         <div class="form-grid">
-            <div class="full"><label for="booking_id">Booking</label><select id="booking_id" required><option value="">Pilih booking</option><?php foreach ($bookingOptions as $booking): ?><option value="<?= esc($booking['enc'], 'attr') ?>"><?= esc($booking['invoice_no'] . ' · ' . $booking['customer_name_snapshot'] . ' · Sisa Rp ' . number_format((float) $booking['balance_due'], 0, ',', '.') . ' · Deposit Rp ' . number_format((float) $booking['deposit_total'], 0, ',', '.')) ?></option><?php endforeach; ?></select></div>
+            <div class="full"><label for="booking_id">Booking</label><select id="booking_id" required><option value="">Pilih booking</option><?php foreach ($bookingOptions as $booking): ?><option value="<?= esc($booking['enc'], 'attr') ?>" data-balance-due="<?= esc((string) (float) $booking['balance_due'], 'attr') ?>"><?= esc($booking['invoice_no'] . ' · ' . $booking['customer_name_snapshot'] . ' · Sisa Rp ' . number_format((float) $booking['balance_due'], 0, ',', '.') . ' · Deposit Rp ' . number_format((float) $booking['deposit_total'], 0, ',', '.')) ?></option><?php endforeach; ?></select></div>
             <div><label for="direction">Arah transaksi</label><select id="direction" name="direction" required><?php if ($canCreatePayment): ?><option value="IN">Masuk</option><?php endif; ?><?php if ($canRefund): ?><option value="OUT">Keluar / refund</option><?php endif; ?></select></div>
             <div><label for="payment_type">Jenis</label><select id="payment_type" name="payment_type" required><option value="RENTAL">Sewa</option><option value="DEPOSIT">Deposit</option><option value="CHARGE">Biaya tambahan</option><option value="REFUND">Refund</option></select></div>
+            <div class="full"><span class="hint" id="manual-deposit-warning" hidden></span></div>
             <div><label for="amount">Nominal</label><input id="amount" type="number" name="amount" min="1" step="1" required></div>
             <div><label for="manual_method">Metode</label><select id="manual_method" name="method" required><?php foreach ($manualPaymentMethods as $method): ?><option value="<?= esc($method, 'attr') ?>"><?= esc($method) ?></option><?php endforeach; ?></select></div>
             <div><label for="reference_no">No. referensi</label><input id="reference_no" type="text" name="reference_no" maxlength="150"></div>
@@ -96,19 +97,31 @@
     const booking = document.getElementById('booking_id');
     const direction = document.getElementById('direction');
     const type = document.getElementById('payment_type');
+    const depositWarning = document.getElementById('manual-deposit-warning');
     const options = <?= json_encode($paymentTypes, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
     const base = <?= json_encode($bookingPaymentUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
     const resetTypes = () => {
         const allowed = direction.value === 'OUT' ? ['REFUND', 'DEPOSIT'] : ['RENTAL', 'DEPOSIT', 'CHARGE'];
+        const selectedBooking = booking.options[booking.selectedIndex];
+        const balanceDue = parseFloat(selectedBooking ? selectedBooking.dataset.balanceDue || '0' : '0');
+        const depositRefundBlocked = direction.value === 'OUT' && balanceDue > 0.009;
         type.innerHTML = '';
         allowed.filter(value => options.includes(value)).forEach(value => {
             const option = document.createElement('option');
             option.value = value;
-            option.textContent = value;
+            option.textContent = value === 'DEPOSIT' && depositRefundBlocked
+                ? 'DEPOSIT (lunasi sisa tagihan dahulu)'
+                : value;
+            option.disabled = value === 'DEPOSIT' && depositRefundBlocked;
             type.appendChild(option);
         });
+        depositWarning.hidden = !depositRefundBlocked;
+        if (depositRefundBlocked) {
+            depositWarning.textContent = 'Deposit tidak bisa dikembalikan sebelum seluruh tagihan, termasuk biaya tambahan, lunas.';
+        }
     };
     direction.addEventListener('change', resetTypes);
+    booking.addEventListener('change', resetTypes);
     resetTypes();
     form.addEventListener('submit', event => {
         if (!booking.value) {

@@ -1,20 +1,20 @@
 <?php
 /**
- * Partial bersama RPT-01..05: judul, tab laporan, preset periode, dan form filter.
+ * Partial bersama RPT-01..05: judul, preset periode, dan form filter.
+ * Navigasi antar halaman laporan berada langsung di sidebar backoffice.
  * Variabel dari ReportController::common(): $title, $rpt, $f, $extra, $presets,
  * $branches, $lockBranch, $canFinance, $canExport, $exportUrl
  */
-$tabs = [
-    'dashboard'   => ['Ringkasan', 'backoffice/reports', 'RPT-01'],
-    'bookings'    => ['Booking', 'backoffice/reports/bookings', 'RPT-02'],
-    'finance'     => ['Keuangan', 'backoffice/reports/finance', 'RPT-03'],
-    'utilization' => ['Utilisasi', 'backoffice/reports/utilization', 'RPT-04'],
-    'customers'   => ['Customer', 'backoffice/reports/customers', 'RPT-05'],
+$uris = [
+    'dashboard'   => 'backoffice/reports',
+    'bookings'    => 'backoffice/reports/bookings',
+    'finance'     => 'backoffice/reports/finance',
+    'utilization' => 'backoffice/reports/utilization',
+    'customers'   => 'backoffice/reports/customers',
 ];
-$base = site_url($tabs[$rpt][1]);
+$base = site_url($uris[$rpt] ?? 'backoffice/reports');
 ?>
 <style>
-    .tab-link { text-decoration: none; display: inline-block; }
     .chart-box { position: relative; height: 270px; }
     .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
     .bar-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); font-size: .88rem; }
@@ -40,22 +40,8 @@ $base = site_url($tabs[$rpt][1]);
         </div>
     </div>
     <?php if ($canExport && ($rpt !== 'finance' || $canFinance)): ?>
-    <a class="btn btn-ghost" href="<?= esc($exportUrl) ?>">Export CSV</a>
+    <a class="btn btn-primary" href="<?= esc($exportUrl) ?>">Export PDF</a>
     <?php endif; ?>
-</div>
-
-<div class="tabs">
-    <?php foreach ($tabs as $key => [$label, $uri, $code]):
-        if ($key === 'finance' && !$canFinance) {
-            continue;
-        }
-        if (in_array($key, ['bookings', 'utilization', 'customers'], true) && !admin_can('report.view')) {
-            continue;
-        }
-        $qs = http_build_query(array_filter(['from' => $f['from'], 'to' => $f['to'], 'branch' => $lockBranch ? null : $f['branch']]));
-    ?>
-    <a class="tab tab-link <?= $rpt === $key ? 'active' : '' ?>" href="<?= site_url($uri) . ($qs ? '?' . esc($qs) : '') ?>"><?= esc($label) ?></a>
-    <?php endforeach; ?>
 </div>
 
 <div class="presets">

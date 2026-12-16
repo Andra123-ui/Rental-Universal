@@ -3,6 +3,7 @@
 namespace App\Controllers\Backoffice;
 
 use App\Controllers\BaseController;
+use App\Libraries\BookingItemLifecycle;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Exceptions\PageNotFoundException;
 
@@ -21,9 +22,11 @@ class OperationsController extends BaseController
         $f = $this->filters($statuses);
         $builder = $this->conn->table('assignments a')
             ->select('a.id, a.assignment_type, a.assignee_name_snapshot, a.user_id, a.resource_id,
-                a.start_at, a.end_at, a.status, a.notes, b.id AS booking_id, b.invoice_no,
+                a.start_at, a.end_at, a.status, a.notes, i.item_name_snapshot AS booking_item_name,
+                b.id AS booking_id, b.invoice_no,
                 b.customer_name_snapshot, b.branch_id, b.start_at AS booking_start, b.end_at AS booking_end')
             ->join('bookings b', 'b.id = a.booking_id');
+        $builder->join('booking_items i', 'i.id = a.booking_item_id', 'left');
 
         $this->branchScope($builder, 'b.branch_id');
         $this->applyFilters($builder, $f, ['b.invoice_no', 'b.customer_name_snapshot', 'a.assignee_name_snapshot'], 'a.status', 'a.start_at');
@@ -53,8 +56,21 @@ class OperationsController extends BaseController
             ->orderBy('b.start_at', 'ASC')->limit(300);
         $this->branchScope($bookingQuery, 'b.branch_id');
         $bookingOptions = $bookingQuery->get()->getResultArray();
+        $bookingIds = array_map(static fn ($booking) => (int) $booking['id'], $bookingOptions);
+        $itemsByBooking = [];
+        if ($bookingIds) {
+            $itemRows = $this->conn->table('booking_items')
+                ->select('id, booking_id, item_name_snapshot, start_at, end_at, quantity')
+                ->whereIn('booking_id', $bookingIds)->where('status !=', 'CANCELLED')
+                ->orderBy('id')->get()->getResultArray();
+            foreach ($itemRows as $item) {
+                $item['enc'] = id_encode((int) $item['id']);
+                $itemsByBooking[(int) $item['booking_id']][] = $item;
+            }
+        }
         foreach ($bookingOptions as &$booking) {
             $booking['enc'] = id_encode((int) $booking['id']);
+            $booking['items'] = $itemsByBooking[(int) $booking['id']] ?? [];
         }
         unset($booking);
 
@@ -148,6 +164,10 @@ class OperationsController extends BaseController
             $this->logOperation((int) $assignment['booking_id'], 'BOOKING_ASSIGN_REASSIGN', 'assign_reassign',
                 "Penugasan pada {$assignment['invoice_no']} dialihkan ke {$assignee['name']}");
             $this->conn->transCommit();
+            if ($this->request->getPost('return_to') === 'booking') {
+                $bookingUrl = site_url('backoffice/bookings/' . id_encode((int) $assignment['booking_id']));
+                return redirect()->to($bookingUrl . '?tab=assignment')->with('success', 'Petugas ditetapkan.');
+            }
             return redirect()->to(site_url('backoffice/assignments'))->with('success', 'Penugasan dialihkan.');
         } catch (\DomainException $e) {
             $this->conn->transRollback();
@@ -171,7 +191,7 @@ class OperationsController extends BaseController
             return redirect()->to(site_url('backoffice/assignments'))->with('error', 'Status penugasan tidak valid.');
         }
         $query = $this->conn->table('assignments a')
-            ->select('a.id, a.status, a.booking_id, b.invoice_no, b.branch_id')
+            ->select('a.id, a.status, a.booking_id, a.user_id, a.resource_id, b.invoice_no, b.branch_id')
             ->join('bookings b', 'b.id = a.booking_id')->where('a.id', (int) $id);
         $this->branchScope($query, 'b.branch_id');
         $assignment = $query->get()->getRowArray();
@@ -182,6 +202,9 @@ class OperationsController extends BaseController
         if (!$assignment || !in_array($new, $allowed[$assignment['status']] ?? [], true)) {
             return redirect()->to(site_url('backoffice/assignments'))->with('error', 'Perubahan status penugasan tidak diizinkan.');
         }
+        if ($new === 'IN_PROGRESS' && empty($assignment['user_id']) && empty($assignment['resource_id'])) {
+            return redirect()->to(site_url('backoffice/assignments'))->with('error', 'Tetapkan petugas sebelum memulai tugas.');
+        }
         $this->conn->transBegin();
         try {
             $this->conn->table('assignments')->where('id', (int) $id)->where('status', $assignment['status'])->update(['status' => $new]);
@@ -191,6 +214,10 @@ class OperationsController extends BaseController
             $this->logOperation((int) $assignment['booking_id'], 'BOOKING_ASSIGN_STATUS', 'assign_status',
                 "Penugasan pada {$assignment['invoice_no']} berubah dari {$assignment['status']} menjadi {$new}");
             $this->conn->transCommit();
+            if ($this->request->getPost('return_to') === 'booking') {
+                $bookingUrl = site_url('backoffice/bookings/' . id_encode((int) $assignment['booking_id']));
+                return redirect()->to($bookingUrl . '?tab=assignment')->with('success', 'Status penugasan diperbarui.');
+            }
             return redirect()->to(site_url('backoffice/assignments'))->with('success', 'Status penugasan diperbarui.');
         } catch (\DomainException $e) {
             $this->conn->transRollback();
@@ -209,36 +236,85 @@ class OperationsController extends BaseController
         $statuses = ['PICKUP', 'RETURN'];
         $f = $this->filters($statuses);
         $queueQuery = $this->conn->table('bookings b')
-            ->select("b.id, b.invoice_no, b.customer_name_snapshot, b.status, b.start_at, b.end_at,
-                br.branch_name, CASE WHEN b.status = 'CONFIRMED' THEN 'PICKUP' ELSE 'RETURN' END AS handover_type", false)
+            ->select('b.id, b.invoice_no, b.customer_name_snapshot, b.status, b.start_at, b.end_at,
+                br.branch_name')
             ->join('branches br', 'br.id = b.branch_id', 'left')
-            ->where("( (b.status = 'CONFIRMED' AND NOT EXISTS
-                (SELECT 1 FROM handovers hx WHERE hx.booking_id = b.id AND hx.handover_type = 'PICKUP'))
-                OR (b.status = 'ONGOING' AND NOT EXISTS
-                (SELECT 1 FROM handovers hx WHERE hx.booking_id = b.id AND hx.handover_type = 'RETURN')) )", null, false);
+            ->whereIn('b.status', ['CONFIRMED', 'ONGOING']);
         $this->branchScope($queueQuery, 'b.branch_id');
-        if ($f['q'] !== '') {
-            $queueQuery->groupStart()->like('b.invoice_no', $f['q'])->orLike('b.customer_name_snapshot', $f['q'])->groupEnd();
+        $bookingRows = $queueQuery->orderBy('b.start_at', 'ASC')->get()->getResultArray();
+        $queueBookingIds = array_map(static fn ($booking) => (int) $booking['id'], $bookingRows);
+        $queueItemsByBooking = [];
+        $eventsByBooking = [];
+        if ($queueBookingIds) {
+            $queueItems = $this->conn->table('booking_items')
+                ->select('id, booking_id, item_name_snapshot, start_at, end_at, duration_unit, status')
+                ->whereIn('booking_id', $queueBookingIds)->where('status !=', 'CANCELLED')
+                ->orderBy('id')->get()->getResultArray();
+            foreach ($queueItems as $item) {
+                $queueItemsByBooking[(int) $item['booking_id']][] = $item;
+            }
+            $eventRows = $this->conn->table('handover_details d')
+                ->select('h.booking_id, d.booking_item_id, h.handover_type')
+                ->join('handovers h', 'h.id = d.handover_id')
+                ->whereIn('h.booking_id', $queueBookingIds)->get()->getResultArray();
+            foreach ($eventRows as $event) {
+                $eventsByBooking[(int) $event['booking_id']][] = $event;
+            }
         }
-        if ($f['status'] === 'PICKUP') {
-            $queueQuery->where('b.status', 'CONFIRMED');
-        } elseif ($f['status'] === 'RETURN') {
-            $queueQuery->where('b.status', 'ONGOING');
+
+        $queue = [];
+        foreach ($bookingRows as $booking) {
+            $bookingItems = $queueItemsByBooking[(int) $booking['id']] ?? [];
+            $lifecycle = BookingItemLifecycle::summarize(
+                $bookingItems,
+                $eventsByBooking[(int) $booking['id']] ?? [],
+                (string) $booking['status']
+            );
+            foreach ($bookingItems as $item) {
+                $state = $lifecycle['items'][(int) $item['id']] ?? null;
+                if (!$state) {
+                    continue;
+                }
+                $type = BookingItemLifecycle::nextAction($state, (string) $booking['status']);
+                if (!$type || ($f['status'] !== '' && $f['status'] !== $type)) {
+                    continue;
+                }
+                if ($f['q'] !== '' && stripos(
+                    $booking['invoice_no'] . ' ' . $booking['customer_name_snapshot'] . ' ' . $item['item_name_snapshot'],
+                    $f['q']
+                ) === false) {
+                    continue;
+                }
+                if ($f['from'] !== '' && !empty($item['end_at']) && $item['end_at'] < $f['from'] . ' 00:00:00') {
+                    continue;
+                }
+                if ($f['to'] !== '' && !empty($item['start_at']) && $item['start_at'] > $f['to'] . ' 23:59:59') {
+                    continue;
+                }
+
+                $bookingSeg = id_encode((int) $booking['id']);
+                $itemSeg = id_encode((int) $item['id']);
+                $queue[] = [
+                    'booking_id' => (int) $booking['id'],
+                    'booking_item_id' => (int) $item['id'],
+                    'invoice_no' => $booking['invoice_no'],
+                    'customer_name_snapshot' => $booking['customer_name_snapshot'],
+                    'status' => $booking['status'],
+                    'branch_name' => $booking['branch_name'],
+                    'item_name_snapshot' => $item['item_name_snapshot'],
+                    'start_at' => $item['start_at'],
+                    'end_at' => $item['end_at'],
+                    'duration_unit' => $item['duration_unit'],
+                    'handover_type' => $type,
+                    'booking_url'   => site_url('backoffice/bookings/' . $bookingSeg),
+                    'form_url'      => site_url('backoffice/handovers/' . $bookingSeg . '?item=' . rawurlencode($itemSeg)),
+                    'overdue'       => $type === 'RETURN'
+                        && !empty($item['end_at']) && strtotime($item['end_at']) < time(),
+                ];
+            }
         }
-        if ($f['from'] !== '') {
-            $queueQuery->groupStart()->where('b.end_at >=', $f['from'] . ' 00:00:00')->orWhere('b.end_at', null)->groupEnd();
-        }
-        if ($f['to'] !== '') {
-            $queueQuery->groupStart()->where('b.start_at <=', $f['to'] . ' 23:59:59')->orWhere('b.start_at', null)->groupEnd();
-        }
-        $queue = $queueQuery->orderBy('b.start_at', 'ASC')->limit(200)->get()->getResultArray();
-        foreach ($queue as &$booking) {
-            $booking['booking_url'] = site_url('backoffice/bookings/' . id_encode((int) $booking['id']));
-            $booking['form_url'] = site_url('backoffice/handovers/' . id_encode((int) $booking['id']));
-            $booking['overdue'] = $booking['status'] === 'ONGOING'
-                && !empty($booking['end_at']) && strtotime($booking['end_at']) < time();
-        }
-        unset($booking);
+        usort($queue, static fn ($a, $b) => strcmp((string) $a['start_at'], (string) $b['start_at']));
+        $queue = array_slice($queue, 0, 200);
 
         $builder = $this->conn->table('handovers h')
             ->select('h.id, h.handover_type, h.actual_at, h.customer_receiver_name, h.location, h.notes,
@@ -264,6 +340,23 @@ class OperationsController extends BaseController
             $handoverSeg = id_encode((int) $row['id']);
             $row['booking_url'] = site_url('backoffice/bookings/' . id_encode((int) $row['booking_id']));
             $row['detail_url'] = site_url('backoffice/handovers/detail/' . $handoverSeg);
+        }
+        unset($row);
+        $handoverIds = array_map(static fn ($row) => (int) $row['id'], $data['rows']);
+        $itemNamesByHandover = [];
+        if ($handoverIds) {
+            $detailRows = $this->conn->table('handover_details d')
+                ->select('d.handover_id, i.item_name_snapshot')
+                ->join('booking_items i', 'i.id = d.booking_item_id', 'left')
+                ->whereIn('d.handover_id', $handoverIds)->get()->getResultArray();
+            foreach ($detailRows as $detail) {
+                if ($detail['item_name_snapshot']) {
+                    $itemNamesByHandover[(int) $detail['handover_id']][] = $detail['item_name_snapshot'];
+                }
+            }
+        }
+        foreach ($data['rows'] as &$row) {
+            $row['item_names'] = $itemNamesByHandover[(int) $row['id']] ?? [];
         }
         unset($row);
 
@@ -293,27 +386,42 @@ class OperationsController extends BaseController
             ->where('booking_id', (int) $bookingId)
             ->orderBy('id', 'DESC')
             ->get()->getResultArray();
-        $hasPickup = false;
-        $hasReturn = false;
         foreach ($existing as &$handover) {
             $handover['enc'] = id_encode((int) $handover['id']);
-            $hasPickup = $hasPickup || $handover['handover_type'] === 'PICKUP';
-            $hasReturn = $hasReturn || $handover['handover_type'] === 'RETURN';
         }
         unset($handover);
-
-        $handoverType = null;
-        if ($booking['status'] === 'CONFIRMED' && !$hasPickup) {
-            $handoverType = 'PICKUP';
-        } elseif ($booking['status'] === 'ONGOING' && !$hasReturn) {
-            $handoverType = 'RETURN';
-        }
 
         $items = $this->conn->table('booking_items')
             ->where('booking_id', (int) $bookingId)
             ->where('status !=', 'CANCELLED')
             ->orderBy('id')
             ->get()->getResultArray();
+        $events = $this->conn->table('handover_details d')
+            ->select('d.booking_item_id, h.handover_type')
+            ->join('handovers h', 'h.id = d.handover_id')
+            ->where('h.booking_id', (int) $bookingId)->get()->getResultArray();
+        $lifecycle = BookingItemLifecycle::summarize($items, $events, (string) $booking['status']);
+        $eligibleItems = [];
+        foreach ($items as &$item) {
+            $item['enc'] = id_encode((int) $item['id']);
+            $item['progress_status'] = $lifecycle['items'][(int) $item['id']]['status'] ?? $item['status'];
+            $itemState = $lifecycle['items'][(int) $item['id']] ?? null;
+            $item['handover_type'] = $itemState
+                ? BookingItemLifecycle::nextAction($itemState, (string) $booking['status'])
+                : null;
+            if ($item['handover_type']) {
+                $eligibleItems[(int) $item['id']] = $item;
+            }
+        }
+        unset($item);
+
+        $requestedItemId = id_decode((string) $this->request->getGet('item'));
+        $selectedItem = $requestedItemId ? ($eligibleItems[(int) $requestedItemId] ?? null) : null;
+        if (!$selectedItem && $eligibleItems) {
+            $selectedItem = reset($eligibleItems);
+        }
+        $handoverType = $selectedItem['handover_type'] ?? null;
+
         $allocations = $this->conn->table('booking_resource_allocations a')
             ->select('a.booking_item_id, r.resource_name, r.resource_code')
             ->join('booking_items i', 'i.id = a.booking_item_id')
@@ -332,6 +440,30 @@ class OperationsController extends BaseController
             $item['resource_label'] = $resourceByItem[(int) $item['id']] ?? '—';
         }
         unset($item);
+        if ($selectedItem) {
+            foreach ($items as $item) {
+                if ((int) $item['id'] === (int) $selectedItem['id']) {
+                    $selectedItem = $item;
+                    break;
+                }
+            }
+        }
+
+        $existingIds = array_map(static fn ($row) => (int) $row['id'], $existing);
+        $detailNames = [];
+        if ($existingIds) {
+            $detailRows = $this->conn->table('handover_details d')
+                ->select('d.handover_id, i.item_name_snapshot')
+                ->join('booking_items i', 'i.id = d.booking_item_id', 'left')
+                ->whereIn('d.handover_id', $existingIds)->get()->getResultArray();
+            foreach ($detailRows as $detail) {
+                $detailNames[(int) $detail['handover_id']][] = $detail['item_name_snapshot'];
+            }
+        }
+        foreach ($existing as &$handover) {
+            $handover['item_names'] = $detailNames[(int) $handover['id']] ?? [];
+        }
+        unset($handover);
 
         return view('backoffice/operations/handover_form', [
             'title'        => 'Form Serah Terima & Kondisi',
@@ -339,6 +471,7 @@ class OperationsController extends BaseController
             'booking'      => $booking,
             'bookingSeg'   => $seg,
             'items'        => $items,
+            'selectedItem' => $selectedItem,
             'existing'     => $existing,
             'handoverType' => $handoverType,
             'canManage'    => $this->canManageOperations(),
@@ -624,21 +757,22 @@ class OperationsController extends BaseController
         if (!$damageId) {
             throw PageNotFoundException::forPageNotFound();
         }
-        $query = $this->conn->table('damages d')->select('d.*, b.invoice_no, b.branch_id')
+        $query = $this->conn->table('damages d')->select('d.*, b.invoice_no, b.branch_id, hd.booking_item_id')
             ->join('bookings b', 'b.id = d.booking_id')->where('d.id', (int) $damageId);
+        $query->join('handover_details hd', 'hd.id = d.handover_detail_id', 'left');
         $this->branchScope($query, 'b.branch_id');
         $damage = $query->get()->getRowArray();
         $amount = $this->number($this->request->getPost('amount'));
-        if (!$damage || $damage['status'] !== 'REVIEWED'
+        if (!$damage || !$damage['booking_item_id'] || $damage['status'] !== 'REVIEWED'
             || $amount === null || $amount <= 0 || $amount > 999999999999) {
-            return redirect()->back()->withInput()->with('error', 'Review laporan terlebih dahulu dan isi nominal biaya yang valid.');
+            return redirect()->back()->withInput()->with('error', 'Laporan harus terhubung dengan item yang valid, sudah direview, dan memiliki nominal biaya yang valid.');
         }
 
         $this->conn->transBegin();
         try {
             $this->conn->table('booking_charges')->insert([
                 'booking_id' => (int) $damage['booking_id'],
-                'booking_item_id' => null,
+                'booking_item_id' => $damage['booking_item_id'] ? (int) $damage['booking_item_id'] : null,
                 'charge_type' => 'DAMAGE',
                 'description' => '[DAMAGE:' . (int) $damageId . '] ' . mb_substr($damage['description'], 0, 235),
                 'quantity' => 1,

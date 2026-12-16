@@ -4,6 +4,8 @@ namespace App\Controllers\Backoffice;
 
 use App\Controllers\BaseController;
 use App\Libraries\BookingAvailability;
+use App\Libraries\BookingDateRange;
+use App\Libraries\BookingFulfillmentAssignment;
 
 /**
  * BOOK-03 — Buat Booking Manual (walk-in / telepon / admin)
@@ -226,7 +228,7 @@ class BookingCreateController extends BaseController
         $addrOut = trim((string) ($post['return_address'] ?? ''));
         if ($source === 'WALKIN') {
             $addrIn = $addrOut = '';
-        } elseif (in_array($method, ['DELIVERY', 'ONSITE'], true) && $addrIn === '') {
+        } elseif (in_array($method, ['DELIVERY', 'ONSITE', 'SERVICE'], true) && $addrIn === '') {
             throw new \DomainException('Alamat wajib diisi untuk metode ' . self::FULFILLMENT[$method] . '.');
         }
         if ($addrOut === '' && $addrIn !== '') {
@@ -389,8 +391,21 @@ class BookingCreateController extends BaseController
                     'subtotal'           => $q['subtotal'],
                     'status'             => 'RESERVED',
                     'notes'              => $note,
+                    'fulfillment_method' => $method,
+                    'pickup_address'     => $addrIn !== '' ? $addrIn : null,
+                    'return_address'     => $addrOut !== '' ? $addrOut : null,
                 ]);
                 $itemId = (int) $this->conn->insertID();
+
+                $assignment = BookingFulfillmentAssignment::forItem($bookingId, $itemId, [
+                    'fulfillment_method' => $method,
+                    'start_at' => $res['start'],
+                    'end_at' => $res['end'],
+                    'pickup_address' => $addrIn,
+                ]);
+                if ($assignment) {
+                    $this->conn->table('assignments')->insert($assignment);
+                }
 
                 foreach ($res['alloc']['allocations'] as $a) {
                     $this->conn->table('booking_resource_allocations')->insert([
@@ -506,11 +521,8 @@ class BookingCreateController extends BaseController
         $start = BookingAvailability::parseMoment($in['start'] ?? null);
         $end   = BookingAvailability::parseMoment($in['end'] ?? null);
 
-        if ($c && in_array($c['pricing_unit'] ?? '', ['DAY', 'FULL_DAY', 'NIGHT'])) {
-            if ($start) {
-                $start = date('Y-m-d 00:00:00', strtotime($start));
-                $end   = date('Y-m-d 23:59:59', strtotime($start));
-            }
+        if ($c && $start && $end) {
+            [$start, $end] = BookingDateRange::normalizeInclusive($c, $start, $end);
         }
 
         if (!$start || !$end) {

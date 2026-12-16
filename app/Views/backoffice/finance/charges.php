@@ -22,7 +22,7 @@
         <?= csrf_field() ?><input type="hidden" name="return_to_charges" value="1">
         <div class="form-grid">
             <div class="full"><label for="charge_booking">Booking</label><select id="charge_booking" required><option value="">Pilih booking</option><?php foreach ($bookingOptions as $booking): ?><option value="<?= esc($booking['enc'], 'attr') ?>"><?= esc($booking['invoice_no'] . ' · ' . $booking['customer_name_snapshot'] . ' · status ' . $booking['status'] . ' · tagihan Rp ' . number_format((float) $booking['balance_due'], 0, ',', '.')) ?></option><?php endforeach; ?></select></div>
-            <div class="full"><label for="charge_item">Item terkait (opsional)</label><select id="charge_item" name="booking_item_id" disabled><option value="">Pilih booking terlebih dahulu</option></select></div>
+            <div class="full"><label for="charge_item">Item yang dikenai biaya</label><select id="charge_item" name="booking_item_id" required disabled><option value="">Pilih booking terlebih dahulu</option></select></div>
             <div><label for="charge_type">Jenis</label><select id="charge_type" name="charge_type" required><?php foreach (['EXTRA' => 'Tambahan', 'LATE_FEE' => 'Denda keterlambatan', 'DELIVERY' => 'Antar / jemput', 'DAMAGE' => 'Kerusakan', 'OTHER' => 'Lainnya'] as $value => $label): ?><option value="<?= esc($value, 'attr') ?>"><?= esc($label) ?></option><?php endforeach; ?></select></div>
             <div><label for="quantity">Jumlah</label><input id="quantity" type="number" name="quantity" min="0.01" step="0.01" value="1" required></div>
             <div><label for="unit_price">Harga satuan</label><input id="unit_price" type="number" name="unit_price" min="1" step="1" required></div>
@@ -78,17 +78,13 @@
     <?php endforeach; ?>
     booking.addEventListener('change', () => {
         item.innerHTML = '';
-        const wholeBooking = document.createElement('option');
-        wholeBooking.value = '';
-        wholeBooking.textContent = 'Seluruh booking';
-        item.appendChild(wholeBooking);
         (itemsByBooking[booking.value] || []).forEach(entry => {
             const option = document.createElement('option');
             option.value = entry.enc;
             option.textContent = `${entry.name} · jumlah ${entry.quantity}`;
             item.appendChild(option);
         });
-        item.disabled = !booking.value;
+        item.disabled = !booking.value || item.options.length === 0;
     });
     form.addEventListener('submit', event => {
         if (!booking.value) {

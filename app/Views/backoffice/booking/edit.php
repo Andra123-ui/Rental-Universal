@@ -130,6 +130,7 @@ tr.row-removed td:not(:last-child):not(:nth-last-child(2)) {
     <div>
         <a href="<?= site_url('backoffice/bookings/' . $seg) ?>" class="muted">&larr; Kembali ke detail</a>
         <h1 style="margin-top:4px;">Ubah <?= esc($bk['invoice_no']) ?></h1>
+        <p class="page-description">Tinjau perubahan jadwal atau item dan dampak harganya sebelum menyimpan.</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
             <span class="badge <?= esc($badge($bk['status']), 'attr') ?>"><?= esc($bk['status']) ?></span>
             <span
@@ -143,6 +144,7 @@ tr.row-removed td:not(:last-child):not(:nth-last-child(2)) {
 <!-- ============ Kondisi saat ini ============ -->
 <div class="panel">
     <h2 class="panel-title">Kondisi saat ini</h2>
+    <p class="panel-intro">Rincian item dan biaya yang sedang tercatat pada booking ini.</p>
     <div class="table-wrap">
         <table>
             <thead>
@@ -190,6 +192,7 @@ tr.row-removed td:not(:last-child):not(:nth-last-child(2)) {
     <!-- ============ Perubahan ============ -->
     <div class="panel" style="margin-top:20px;">
         <h2 class="panel-title">Perubahan (sesudah)</h2>
+        <p class="panel-intro">Atur ulang item, jumlah, periode sewa, atau metode pengambilan.</p>
         <p class="muted" style="margin-top:0;">Ubah item, jumlah, atau jadwal pada baris di bawah. Item yang diganti
             atau dihapus tidak dihapus dari database: ditandai batal dan unitnya dilepas.</p>
 
@@ -244,6 +247,7 @@ tr.row-removed td:not(:last-child):not(:nth-last-child(2)) {
     <!-- ============ Harga ============ -->
     <div class="panel" style="margin-top:20px;">
         <h2 class="panel-title">Harga</h2>
+        <p class="panel-intro">Pilih apakah harga yang ada dipertahankan atau dihitung ulang sesuai aturan saat ini.</p>
         <div class="radio-row">
             <label>
                 <input type="radio" name="price_mode" value="KEEP" checked>
@@ -265,6 +269,7 @@ tr.row-removed td:not(:last-child):not(:nth-last-child(2)) {
     <!-- ============ Dampak & simpan ============ -->
     <div class="panel" style="margin-top:20px;">
         <h2 class="panel-title">Dampak &amp; alasan</h2>
+        <p class="panel-intro">Periksa ketersediaan dan selisih total, lalu isi alasan perubahan untuk riwayat.</p>
 
         <div class="btn-row" style="margin-top:0;">
             <button type="button" class="btn btn-ghost btn-sm" id="checkBtn">Cek ketersediaan &amp; dampak</button>
@@ -331,7 +336,7 @@ tr.row-removed td:not(:last-child):not(:nth-last-child(2)) {
 
     function isCalendar(itemId) {
         var c = catMap[itemId];
-        return c && (c.pricing_unit === 'DAY' || c.pricing_unit === 'NIGHT');
+        return c && (c.pricing_unit === 'DAY' || c.pricing_unit === 'FULL_DAY' || c.pricing_unit === 'NIGHT');
     }
 
     function setInputType(inp, itemId) {

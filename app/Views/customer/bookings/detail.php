@@ -13,6 +13,33 @@ $isCancelled = in_array($bStatus, ['CANCELLED', 'EXPIRED']);
 $bizPhone = $business['phone'] ?? '';
 $waMessage = urlencode("Halo {$business['business_name']}, saya ingin menanyakan tentang booking invoice {$booking['invoice_no']}.");
 $waBookingUrl = !empty($bizPhone) ? "https://wa.me/" . preg_replace('/[^0-9]/', '', $bizPhone) . "?text={$waMessage}" : "#";
+$itemSchedule = static function (array $item) {
+    $start = strtotime((string) $item['start_at']);
+    $end = strtotime((string) $item['end_at']);
+    if (!$start || !$end) {
+        return '-';
+    }
+    if (in_array(strtoupper((string) ($item['duration_unit'] ?? '')), ['DAY', 'FULL_DAY', 'NIGHT'], true)) {
+        if (date('H:i:s', $end) === '00:00:00' && date('Y-m-d', $end) > date('Y-m-d', $start)) {
+            $end--;
+        }
+        $startLabel = date('d/m/Y', $start);
+        $endLabel = date('d/m/Y', $end);
+        return $startLabel . ($endLabel !== $startLabel ? ' - ' . $endLabel : '');
+    }
+    $format = static fn ($time) => date('H:i', $time) === '00:00' ? date('d/m/Y', $time) : date('d/m/Y H:i', $time);
+    return $format($start) . ' - ' . $format($end);
+};
+$chargesByItem = [];
+$bookingCharges = [];
+foreach ($charges as $charge) {
+    $itemId = (int) ($charge['booking_item_id'] ?? 0);
+    if ($itemId > 0) {
+        $chargesByItem[$itemId][] = $charge;
+    } else {
+        $bookingCharges[] = $charge;
+    }
+}
 
 // Timeline status calculation
 $steps = [
@@ -130,7 +157,7 @@ if ($currentStepIdx === false) {
                     <thead>
                         <tr>
                             <th>Item Rental</th>
-                            <th>Periode Sewa</th>
+                            <th>Jadwal Item</th>
                             <th>Harga Satuan</th>
                             <th class="text-center">Jumlah</th>
                             <th class="text-end">Subtotal</th>
@@ -144,14 +171,27 @@ if ($currentStepIdx === false) {
                                 <small class="text-muted text-uppercase"><?= esc($item['item_type_snapshot']) ?></small>
                             </td>
                             <td>
-                                <div class="small fw-medium"><?= format_date_short($item['start_at']) ?> -
-                                    <?= format_date_short($item['end_at']) ?></div>
+                                <div class="small fw-medium"><?= esc($itemSchedule($item)) ?></div>
                                 <small class="text-muted"><?= (int)$item['duration_value'] ?>
                                     <?= esc($item['duration_unit']) ?></small>
+                                <?php $progress = $itemProgress[(int) $item['id']]['status'] ?? $item['status']; ?>
+                                <div><span class="badge bg-light text-dark border"><?= esc($progress) ?></span></div>
                             </td>
                             <td><?= rupiah($item['unit_price']) ?></td>
                             <td class="text-center"><?= (int)$item['quantity'] ?></td>
                             <td class="text-end fw-bold text-dark"><?= rupiah($item['subtotal']) ?></td>
+                        </tr>
+                        <?php foreach ($chargesByItem[(int) $item['id']] ?? [] as $charge): ?>
+                        <tr class="table-light">
+                            <td colspan="4" class="small text-muted">Biaya item · <?= esc($charge['description']) ?></td>
+                            <td class="text-end small"><?= rupiah($charge['amount']) ?></td>
+                        </tr>
+                        <?php endforeach; ?>
+                        <?php endforeach; ?>
+                        <?php foreach ($bookingCharges as $charge): ?>
+                        <tr class="table-light">
+                            <td colspan="4" class="small text-muted">Biaya booking · <?= esc($charge['description']) ?></td>
+                            <td class="text-end small"><?= rupiah($charge['amount']) ?></td>
                         </tr>
                         <?php endforeach; ?>
                     </tbody>
@@ -198,7 +238,8 @@ if ($currentStepIdx === false) {
                             <?php foreach ($h['details'] as $det): ?>
                             <div
                                 class="list-group-item bg-transparent px-0 py-1 d-flex justify-content-between align-items-center small">
-                                <span>Status Kondisi: <strong><?= esc($det['condition_status']) ?></strong></span>
+                                <span><?= esc($det['item_name_snapshot'] ?? 'Item') ?> · kondisi:
+                                    <strong><?= esc($det['condition_status']) ?></strong></span>
                                 <span class="text-muted"><?= esc($det['condition_notes'] ?: 'Baik / Lengkap') ?></span>
                             </div>
                             <?php endforeach; ?>

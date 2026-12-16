@@ -610,6 +610,9 @@ public function expireStaleBookings(): int
         ->update(['status' => 'CANCELLED', 'updated_at' => $now]);
     $this->db->table('bookings')->whereIn('id', $bookingIds)
         ->update(['status' => 'EXPIRED', 'updated_at' => $now]);
+    $this->db->table('assignments')->whereIn('booking_id', $bookingIds)
+        ->whereIn('status', ['PLANNED', 'IN_PROGRESS'])
+        ->update(['status' => 'CANCELLED']);
 
     $this->db->transComplete();
 

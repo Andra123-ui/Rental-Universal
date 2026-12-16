@@ -197,6 +197,7 @@ $jsData  = json_encode([
     <div>
         <a href="<?= site_url('backoffice/bookings') ?>" class="muted">&larr; Daftar booking</a>
         <h1 style="margin-top:4px;">Booking baru</h1>
+        <p class="page-description">Isi data customer, tentukan jadwal dan unit, lalu periksa total sebelum menyimpan.</p>
     </div>
 </div>
 
@@ -207,6 +208,7 @@ $jsData  = json_encode([
     <!-- ===== Customer ===== -->
     <div class="panel">
         <h2 class="panel-title">1. Customer</h2>
+        <p class="panel-intro">Pilih customer terdaftar atau masukkan data customer baru.</p>
         <div class="cust-mode">
             <label><input type="radio" name="customer_mode" value="existing" checked> Customer yang sudah ada</label>
             <label><input type="radio" name="customer_mode" value="new"> Customer baru</label>
@@ -244,6 +246,7 @@ $jsData  = json_encode([
     <!-- ===== Info booking ===== -->
     <div class="panel" style="margin-top:20px;">
         <h2 class="panel-title">2. Informasi booking</h2>
+        <p class="panel-intro">Tentukan cabang, sumber booking, metode pengambilan, dan pengaturan deposit.</p>
         <div class="form-grid">
             <div>
                 <label for="branchId">Cabang</label>
@@ -312,6 +315,7 @@ $jsData  = json_encode([
     <!-- ===== Item ===== -->
     <div class="panel" style="margin-top:20px;">
         <h2 class="panel-title">3. Item &amp; jadwal</h2>
+        <p class="panel-intro">Pilih item dan periode sewa, lalu cek ketersediaan serta harga sebelum melanjutkan.</p>
         <div class="table-wrap">
             <table class="item-table">
                 <thead>
@@ -351,6 +355,7 @@ $jsData  = json_encode([
     <!-- ===== Catatan & simpan ===== -->
     <div class="panel" style="margin-top:20px;">
         <h2 class="panel-title">4. Catatan &amp; simpan</h2>
+        <p class="panel-intro">Tambahkan catatan bila perlu, lalu pilih apakah booking disimpan sebagai pending atau langsung dikonfirmasi.</p>
         <div class="form-grid">
             <div>
                 <label for="custNotes">Catatan dari customer</label>
@@ -371,8 +376,8 @@ $jsData  = json_encode([
         </div>
 
         <div class="btn-row">
-            <button type="button" class="btn btn-ghost" id="btnSavePending" data-save="PENDING">Simpan pending</button>
-            <button type="button" class="btn btn-primary" data-save="CONFIRMED">Simpan &amp; confirm</button>
+            <button type="button" class="btn btn-ghost" id="btnSavePending" data-save="PENDING">Simpan sebagai pending</button>
+            <button type="button" class="btn btn-primary" data-save="CONFIRMED">Simpan dan konfirmasi</button>
             <a href="<?= site_url('backoffice/bookings') ?>" class="btn btn-ghost">Batal</a>
         </div>
         <div class="hint" style="margin-top:8px;">
@@ -543,7 +548,7 @@ $jsData  = json_encode([
             return;
         }
         var v = fSel.value;
-        var need = (v === 'DELIVERY' || v === 'ONSITE');
+        var need = (v === 'DELIVERY' || v === 'ONSITE' || v === 'SERVICE');
         addrBox.hidden = !need;
         addrBox.style.display = need ? '' : 'none';
     }
@@ -761,6 +766,14 @@ $jsData  = json_encode([
             if (ovIn && v.price_override) ovIn.value = v.price_override;
         } else {
             resourceOptions(resSel, '', null);
+        }
+        if (ovIn && window.initRupiahInput) {
+            var ovHidden = window.initRupiahInput(ovIn);
+            ovHidden.addEventListener('change', function() {
+                resCell.textContent = '';
+                clearSummary();
+            });
+            ovHidden.addEventListener('input', toggleReason);
         }
         toggleReason();
         return tr;

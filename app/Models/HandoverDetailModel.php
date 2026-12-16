@@ -28,7 +28,12 @@ class HandoverDetailModel extends Model
 
     public function getByHandoverId(int $handoverId): array
     {
-        return $this->where('handover_id', $handoverId)->findAll();
+        return $this->db->table($this->table . ' d')
+            ->select('d.*, i.item_name_snapshot')
+            ->join('booking_items i', 'i.id = d.booking_item_id', 'left')
+            ->where('d.handover_id', $handoverId)
+            ->orderBy('d.id')
+            ->get()->getResultArray();
     }
 }
 

@@ -217,6 +217,26 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         border-bottom: 1px solid var(--line);
     }
 
+    .page-description {
+        margin: 7px 0 0;
+        max-width: 720px;
+        color: var(--muted);
+        font-size: .9rem;
+    }
+
+    .section-heading {
+        margin: 24px 0 12px;
+        font-size: 1.08rem;
+        font-weight: 600;
+        letter-spacing: -.01em;
+    }
+
+    .panel-intro {
+        margin: -5px 0 16px;
+        color: var(--muted);
+        font-size: .88rem;
+    }
+
     h1 {
         margin: 0;
         font-family: 'Fraunces', serif;
@@ -1062,6 +1082,11 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
             padding: 0 12px 0 4px;
         }
 
+        .sidebar .nav-label {
+            flex-basis: 100%;
+            margin: 8px 8px 0;
+        }
+
         .sidebar .spacer,
         .sidebar .who {
             display: none;
@@ -1129,6 +1154,35 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
             transition: none !important;
         }
     }
+
+    /* ============ RUPIAH INPUT ============ */
+    .rp-wrap {
+        display: flex;
+        align-items: stretch;
+        width: 100%;
+    }
+
+    .rp-prefix {
+        display: inline-flex;
+        align-items: center;
+        padding: 0 11px;
+        background: var(--off-bg);
+        border: 1px solid var(--line);
+        border-right: 0;
+        border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+        color: var(--muted);
+        font-size: .84rem;
+        font-weight: 600;
+        user-select: none;
+    }
+
+    .rp-wrap input.rp-display {
+        border-top-left-radius: 0 !important;
+        border-bottom-left-radius: 0 !important;
+        flex: 1;
+        min-width: 0;
+        font-variant-numeric: tabular-nums;
+    }
     </style>
 </head>
 
@@ -1138,6 +1192,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         <a href="<?= site_url('backoffice/dashboard') ?>"
             class="<?= $nav === 'dashboard' ? 'active' : '' ?>">Dashboard</a>
         <?php if (admin_can('booking.view')): ?>
+        <div class="nav-label">Siklus Booking</div>
         <a href="<?= site_url('backoffice/bookings') ?>" class="<?= $nav === 'booking' ? 'active' : '' ?>">Booking</a>
         <a href="<?= site_url('backoffice/calendar') ?>" class="<?= $nav === 'calendar' ? 'active' : '' ?>">Kalender</a>
         <?php endif; ?>
@@ -1165,42 +1220,70 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         <a href="<?= site_url('backoffice/maintenance') ?>" class="<?= $nav === 'ops-maintenance' ? 'active' : '' ?>">Maintenance</a>
         <?php endif; ?>
         <?php endif; ?>
-        <?php if (admin_can('customer.view') || admin_can('customer.manage') || admin_can('customer.verify') || admin_can('booking.view')): ?>
+        <?php
+        $canCustomerList = admin_can('customer.view') || admin_can('customer.manage') || admin_can('customer.verify') || admin_can('booking.view');
+        $canCustomerVerify = admin_can('customer.verify');
+        $canCustomerResolve = (admin_can('customer.resolve') || admin_can('customer.manage')) && empty(session()->get('admin_branch_id'));
+        ?>
+        <?php if ($canCustomerList || $canCustomerVerify || $canCustomerResolve): ?>
+        <div class="nav-label">Pelanggan</div>
+        <?php if ($canCustomerList): ?>
         <a href="<?= site_url('backoffice/customers') ?>"
             class="<?= $nav === 'customer' ? 'active' : '' ?>">Customer</a>
         <?php endif; ?>
-        <?php if (admin_can('product.view') || admin_can('product.manage')): ?>
-        <a href="<?= site_url('backoffice/produk') ?>" class="<?= $nav === 'produk' ? 'active' : '' ?>">Produk</a>
-        <?php endif; ?>
-        <?php if (admin_can('category.manage') || admin_can('product.manage')): ?>
-        <a href="<?= site_url('backoffice/kategori') ?>" class="<?= $nav === 'kategori' ? 'active' : '' ?>">Kategori</a>
-        <?php endif; ?>
-        <?php if (admin_can('jenis.manage')): ?>
-        <a href="<?= site_url('backoffice/jenis') ?>" class="<?= $nav === 'jenis' ? 'active' : '' ?>">Jenis</a>
-        <?php endif; ?>
-        <?php if (admin_can('resource.view') || admin_can('resource.manage') || admin_can('product.view') || admin_can('product.manage')): ?>
-        <a href="<?= site_url('backoffice/resources') ?>"
-            class="<?= $nav === 'resource' ? 'active' : '' ?>">Resource</a>
-        <?php endif; ?>
-        <?php if (admin_can('product.view') || admin_can('product.manage')): ?>
-        <a href="<?= site_url('backoffice/packages') ?>" class="<?= $nav === 'paket' ? 'active' : '' ?>">Paket</a>
-        <?php endif; ?>
-        <?php if (admin_can('pricing.manage') || admin_can('product.view') || admin_can('product.manage')): ?>
-        <a href="<?= site_url('backoffice/pricing-rules') ?>" class="<?= $nav === 'harga' ? 'active' : '' ?>">Aturan
-            Harga</a>
-        <?php endif; ?>
-        <?php if (admin_can('availability.manage') || admin_can('product.view') || admin_can('product.manage')): ?>
-        <a href="<?= site_url('backoffice/availability-rules') ?>"
-            class="<?= $nav === 'ketersediaan' ? 'active' : '' ?>">Ketersediaan</a>
-        <?php endif; ?>
-        <?php if (admin_can('blackout.manage') || admin_can('booking.view') || admin_can('booking.manage')): ?>
-        <a href="<?= site_url('backoffice/blackouts') ?>"
-            class="<?= $nav === 'blackout' ? 'active' : '' ?>">Blackout</a>
-        <?php endif; ?>
-        <?php if (admin_can('customer.verify')): ?>
+        <?php if ($canCustomerVerify): ?>
         <a href="<?= site_url('backoffice/verifikasi-identitas') ?>"
             class="<?= $nav === 'verifikasi' ? 'active' : '' ?>">Verifikasi Identitas</a>
         <?php endif; ?>
+        <?php if ($canCustomerResolve): ?>
+        <a href="<?= site_url('backoffice/customers/account-resolution') ?>"
+            class="<?= $nav === 'customer-resolution' ? 'active' : '' ?>">Account Resolution</a>
+        <?php endif; ?>
+        <?php endif; ?>
+
+        <?php
+        $canProd = admin_can('product.view') || admin_can('product.manage');
+        $canCat = admin_can('category.manage') || admin_can('product.manage');
+        $canJenis = admin_can('jenis.manage');
+        $canRes = admin_can('resource.view') || admin_can('resource.manage') || admin_can('product.view') || admin_can('product.manage');
+        $canPrice = admin_can('pricing.manage') || admin_can('product.view') || admin_can('product.manage');
+        $canAvail = admin_can('availability.manage') || admin_can('product.view') || admin_can('product.manage');
+        $canBlackout = admin_can('blackout.manage') || admin_can('booking.view') || admin_can('booking.manage');
+        ?>
+        <?php if ($canProd || $canCat || $canJenis || $canRes || $canPrice || $canAvail || $canBlackout): ?>
+        <div class="nav-label">Katalog &amp; Harga</div>
+        <?php if ($canProd): ?>
+        <a href="<?= site_url('backoffice/produk') ?>" class="<?= $nav === 'produk' ? 'active' : '' ?>">Produk</a>
+        <?php endif; ?>
+        <?php if ($canCat): ?>
+        <a href="<?= site_url('backoffice/kategori') ?>" class="<?= $nav === 'kategori' ? 'active' : '' ?>">Kategori</a>
+        <?php endif; ?>
+        <?php if ($canJenis): ?>
+        <a href="<?= site_url('backoffice/jenis') ?>" class="<?= $nav === 'jenis' ? 'active' : '' ?>">Jenis</a>
+        <?php endif; ?>
+        <?php if ($canRes): ?>
+        <a href="<?= site_url('backoffice/resources') ?>"
+            class="<?= $nav === 'resource' ? 'active' : '' ?>">Resource</a>
+        <?php endif; ?>
+        <?php if ($canProd): ?>
+        <a href="<?= site_url('backoffice/packages') ?>" class="<?= $nav === 'paket' ? 'active' : '' ?>">Paket</a>
+        <?php endif; ?>
+        <?php if ($canPrice): ?>
+        <a href="<?= site_url('backoffice/pricing-rules') ?>" class="<?= $nav === 'harga' ? 'active' : '' ?>">Aturan
+            Harga</a>
+        <?php endif; ?>
+        <?php if ($canAvail): ?>
+        <a href="<?= site_url('backoffice/availability-rules') ?>"
+            class="<?= $nav === 'ketersediaan' ? 'active' : '' ?>">Ketersediaan</a>
+        <?php endif; ?>
+        <?php if ($canBlackout): ?>
+        <a href="<?= site_url('backoffice/blackouts') ?>"
+            class="<?= $nav === 'blackout' ? 'active' : '' ?>">Blackout</a>
+        <?php endif; ?>
+        <?php endif; ?>
+
+        <?php if (admin_can('document.view') || admin_can('document.manage') || admin_can('notification.view')): ?>
+        <div class="nav-label">Dokumen &amp; Notifikasi</div>
         <?php if (admin_can('document.view') || admin_can('document.manage')): ?>
         <a href="<?= site_url('backoffice/documents') ?>" class="<?= $nav === 'dokumen' ? 'active' : '' ?>">Dokumen</a>
         <?php endif; ?>
@@ -1208,8 +1291,26 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         <a href="<?= site_url('backoffice/notifications') ?>"
             class="<?= $nav === 'notifikasi' ? 'active' : '' ?>">Notifikasi</a>
         <?php endif; ?>
+        <?php endif; ?>
+
         <?php if (admin_can('report.view') || admin_can('report.finance')): ?>
-        <a href="<?= site_url('backoffice/reports') ?>" class="<?= $nav === 'laporan' ? 'active' : '' ?>">Laporan</a>
+        <div class="nav-label">Laporan</div>
+        <a href="<?= site_url('backoffice/reports') ?>"
+            class="<?= $nav === 'laporan-dashboard' ? 'active' : '' ?>">Ringkasan</a>
+        <?php if (admin_can('report.view')): ?>
+        <a href="<?= site_url('backoffice/reports/bookings') ?>"
+            class="<?= $nav === 'laporan-bookings' ? 'active' : '' ?>">Laporan Booking</a>
+        <?php endif; ?>
+        <?php if (admin_can('report.finance')): ?>
+        <a href="<?= site_url('backoffice/reports/finance') ?>"
+            class="<?= $nav === 'laporan-finance' ? 'active' : '' ?>">Laporan Keuangan</a>
+        <?php endif; ?>
+        <?php if (admin_can('report.view')): ?>
+        <a href="<?= site_url('backoffice/reports/utilization') ?>"
+            class="<?= $nav === 'laporan-utilization' ? 'active' : '' ?>">Utilisasi Resource</a>
+        <a href="<?= site_url('backoffice/reports/customers') ?>"
+            class="<?= $nav === 'laporan-customers' ? 'active' : '' ?>">Laporan Customer</a>
+        <?php endif; ?>
         <?php endif; ?>
         <?php if (admin_can('branch.manage') || admin_can('user.manage') || admin_can('role.manage') || admin_can('permission.manage')
                || admin_can('setting.business') || admin_can('setting.system') || admin_can('audit.view')): ?>
@@ -1270,6 +1371,112 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
 
         <?= $this->renderSection('content') ?>
     </main>
+
+    <script>
+    (function() {
+        function formatDots(digits) {
+            if (!digits) return '';
+            return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+        }
+
+        function sanitizeDigits(val) {
+            return String(val || '').replace(/[^0-9]/g, '');
+        }
+
+        window.initRupiahInput = function(el) {
+            if (!el || el.dataset.rpReady === '1') return el;
+            el.dataset.rpReady = '1';
+
+            var name = el.getAttribute('name') || '';
+            var minAttr = el.getAttribute('min');
+            var maxAttr = el.getAttribute('max');
+            var minVal = minAttr !== null && minAttr !== '' ? parseInt(minAttr, 10) : null;
+            var maxVal = maxAttr !== null && maxAttr !== '' ? parseInt(maxAttr, 10) : null;
+
+            var hidden = document.createElement('input');
+            hidden.type = 'hidden';
+            if (name) {
+                hidden.name = name;
+                el.removeAttribute('name');
+            }
+
+            var rawInit = sanitizeDigits(el.value);
+            hidden.value = rawInit;
+
+            el.type = 'text';
+            el.inputMode = 'numeric';
+            el.autocomplete = 'off';
+            el.removeAttribute('min');
+            el.removeAttribute('max');
+            el.removeAttribute('step');
+            el.classList.add('rp-display');
+            if (!el.placeholder) el.placeholder = '0';
+            el.value = formatDots(rawInit);
+
+            var wrap = document.createElement('div');
+            wrap.className = 'rp-wrap';
+            var prefix = document.createElement('span');
+            prefix.className = 'rp-prefix';
+            prefix.textContent = 'Rp';
+
+            el.parentNode.insertBefore(wrap, el);
+            wrap.appendChild(prefix);
+            wrap.appendChild(el);
+            wrap.appendChild(hidden);
+
+            function syncValidity(raw) {
+                if (el.required && raw === '') {
+                    el.setCustomValidity('Nominal wajib diisi.');
+                    return;
+                }
+                if (raw !== '') {
+                    var num = parseInt(raw, 10);
+                    if (minVal !== null && num < minVal) {
+                        el.setCustomValidity('Minimal Rp ' + formatDots(String(minVal)));
+                        return;
+                    }
+                    if (maxVal !== null && num > maxVal) {
+                        el.setCustomValidity('Maksimal Rp ' + formatDots(String(maxVal)));
+                        return;
+                    }
+                }
+                el.setCustomValidity('');
+            }
+
+            el.addEventListener('input', function() {
+                var raw = sanitizeDigits(el.value);
+                hidden.value = raw;
+                el.value = formatDots(raw);
+                syncValidity(raw);
+                hidden.dispatchEvent(new Event('input', { bubbles: true }));
+                hidden.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+
+            // Sinkronkan bila JS lain mengubah hidden.value
+            hidden.setDisplayValue = function(v) {
+                var raw = sanitizeDigits(v);
+                hidden.value = raw;
+                el.value = formatDots(raw);
+                syncValidity(raw);
+            };
+
+            syncValidity(rawInit);
+            return hidden;
+        };
+
+        window.initRupiahInputs = function(root) {
+            (root || document).querySelectorAll('input[data-rupiah]').forEach(window.initRupiahInput);
+        };
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', function() {
+                window.initRupiahInputs(document);
+            });
+        } else {
+            window.initRupiahInputs(document);
+        }
+    })();
+    </script>
 </body>
 
 </html>

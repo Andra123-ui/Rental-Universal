@@ -4,6 +4,7 @@ namespace App\Controllers\Backoffice;
 
 use App\Controllers\BaseController;
 use App\Libraries\BookingAvailability;
+use App\Libraries\BookingDateRange;
 use App\Libraries\BookingMoney;
 
 /**
@@ -79,14 +80,18 @@ class BookingEditController extends BaseController
 
         $rows = [];
         foreach ($items as $it) {
-            $cal = in_array(strtoupper((string) ($unitOf[(int) $it['catalog_item_id']] ?? '')), ['DAY', 'NIGHT'], true);
+            $cal = in_array(strtoupper((string) ($unitOf[(int) $it['catalog_item_id']] ?? '')), ['DAY', 'FULL_DAY', 'NIGHT'], true);
             $fmt = $cal ? 'Y-m-d' : 'Y-m-d\TH:i';
+            $endTimestamp = strtotime($it['end_at']);
+            if ($cal && date('H:i:s', $endTimestamp) === '00:00:00') {
+                $endTimestamp -= 86400;
+            }
             $rows[] = [
                 'row_id'  => (int) $it['id'],
                 'item_id' => (int) $it['catalog_item_id'],
                 'name'    => $it['item_name_snapshot'],
                 'start'   => date($fmt, strtotime($it['start_at'])),
-                'end'     => date($fmt, strtotime($it['end_at'])),
+                'end'     => date($fmt, $endTimestamp),
                 'qty'     => (int) $it['quantity'],
                 'alloc'   => implode(', ', $allocNames[(int) $it['id']] ?? []),
             ];
@@ -334,7 +339,7 @@ class BookingEditController extends BaseController
         }
         $addrIn  = trim((string) ($post['pickup_address'] ?? $bk['pickup_address']));
         $addrOut = trim((string) ($post['return_address'] ?? $bk['return_address']));
-        if (in_array($method, ['DELIVERY', 'ONSITE'], true) && $addrIn === '') {
+        if (in_array($method, ['DELIVERY', 'ONSITE', 'SERVICE'], true) && $addrIn === '') {
             $errors[] = 'Alamat wajib diisi untuk metode ' . self::FULFILLMENT[$method] . '.';
         }
         if ($addrOut === '' && $addrIn !== '') {
@@ -556,6 +561,7 @@ class BookingEditController extends BaseController
         if (!$start || !$end) {
             return $fail($c['name'] . ': tanggal/waktu mulai dan selesai wajib diisi.');
         }
+        [$start, $end] = BookingDateRange::normalizeInclusive($c, $start, $end);
         if ($end <= $start) {
             return $fail($c['name'] . ': waktu selesai harus setelah waktu mulai.');
         }

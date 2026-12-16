@@ -188,6 +188,9 @@ class BookingController extends BaseController
             // Histori tidak dihapus: item dan alokasi hanya ditandai CANCELLED
             $this->conn->table('booking_items')->where('booking_id', $bk['id'])
                 ->update(['status' => 'CANCELLED']);
+            $this->conn->table('assignments')->where('booking_id', (int) $bk['id'])
+                ->whereIn('status', ['PLANNED', 'IN_PROGRESS'])
+                ->update(['status' => 'CANCELLED']);
 
             $this->conn->query(
                 "UPDATE booking_resource_allocations a

@@ -82,9 +82,19 @@ helper('business');
                                 <?php endif; ?>
                             </td>
                             <td style="font-size:0.85rem;color:var(--muted);">
+                                <?php if (in_array($line['product']['pricing_unit'] ?? '', ['DAY', 'FULL_DAY', 'NIGHT'], true)): ?>
+                                <?php
+                                    $startTs = strtotime($line['start_at']);
+                                    $endTs = strtotime($line['end_at']);
+                                    $lastRentalDay = date('Y-m-d', max($startTs, $endTs - 1));
+                                    $calendarUnit = ($line['product']['pricing_unit'] ?? '') === 'NIGHT' ? 'malam' : 'hari';
+                                ?>
+                                <?= esc(date('d M Y', $startTs)) ?><?php if ($lastRentalDay !== date('Y-m-d', $startTs)): ?> s/d <?= esc(date('d M Y', strtotime($lastRentalDay))) ?><?php endif; ?>
+                                <div><?= (int) $lineUnits ?> <?= esc($calendarUnit) ?></div>
+                                <?php else: ?>
                                 <?= esc(date('d M Y H:i', strtotime($line['start_at']))) ?><br>
-                                s/d
-                                <?= esc(date('d M Y H:i', strtotime($line['end_at']))) ?>
+                                s/d <?= esc(date('d M Y H:i', strtotime($line['end_at']))) ?>
+                                <?php endif; ?>
                             </td>
                             <td>
                                 <div class="qty-stepper">

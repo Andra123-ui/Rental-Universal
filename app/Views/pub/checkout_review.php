@@ -9,7 +9,7 @@
 $fulfillmentLabels = [
   'SELF_PICKUP' => 'Ambil Sendiri',
   'DELIVERY' => 'Diantar',
-  'ONSITE' => 'Di Lokasi Anda',
+  'ONSITE' => 'Jasa ke lokasi customer',
   'SERVICE' => 'Jasa/Personel',
 ];
 ?>
@@ -79,11 +79,17 @@ $fulfillmentLabels = [
                                     </div>
                                 </td>
                                 <td style="font-size:0.85rem;color:var(--muted);">
-                                    <?php if (in_array(($line['product']['pricing_unit'] ?? ''), ['DAY', 'FULL_DAY'])): ?>
-                                    <!-- TAMPILAN 1 HARI PENUH -->
+                                    <?php if (in_array(($line['product']['pricing_unit'] ?? ''), ['DAY', 'FULL_DAY', 'NIGHT'], true)): ?>
+                                    <?php
+                                        $startTs = strtotime($line['start_at']);
+                                        $endTs = strtotime($line['end_at']);
+                                        $lastRentalDay = max($startTs, $endTs - 1);
+                                        $duration = max(1, (int) ceil(($endTs - $startTs) / 86400));
+                                        $calendarUnit = ($line['product']['pricing_unit'] ?? '') === 'NIGHT' ? 'malam' : 'hari';
+                                    ?>
                                     <div style="line-height: 1.5;">
-                                        <strong><?= date('d M Y', strtotime($line['start_at'])) ?></strong> <br>
-                                        <span style="font-size: 0.8rem;">(00:00 s/d 23:59)</span>
+                                        <strong><?= esc(date('d M Y', $startTs)) ?><?php if (date('Y-m-d', $lastRentalDay) !== date('Y-m-d', $startTs)): ?> s/d <?= esc(date('d M Y', $lastRentalDay)) ?><?php endif; ?></strong><br>
+                                        <span style="font-size: 0.8rem;"><?= $duration ?> <?= esc($calendarUnit) ?></span>
                                     </div>
                                     <?php else: ?>
                                     <!-- TAMPILAN NORMAL / JAM -->
@@ -95,6 +101,13 @@ $fulfillmentLabels = [
                                     <?php
                                     $fm = $line['fulfillment']['fulfillment_method'] ?? '-';
                                     echo esc($fulfillmentLabels[$fm] ?? $fm);
+                                    if (!empty($line['fulfillment']['pickup_address'])):
+                                    ?>
+                                    <div style="font-size:0.8rem;margin-top:4px;">
+                                        <?= nl2br(esc($line['fulfillment']['pickup_address'])) ?>
+                                    </div>
+                                    <?php
+                                    endif;
                                     ?>
                                 </td>
                                 <td><?= esc($line['qty']) ?></td>

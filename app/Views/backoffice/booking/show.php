@@ -7,6 +7,18 @@ $dt  = static function ($v) {
     $t = strtotime($v);
     return date('H:i', $t) === '00:00' ? date('d/m/Y', $t) : date('d/m/Y H:i', $t);
 };
+$itemSchedule = static function (array $item) use ($dt) {
+    $start = strtotime((string) $item['start_at']);
+    $end = strtotime((string) $item['end_at']);
+    if (!$start || !$end) { return '-'; }
+    if (in_array(strtoupper((string) ($item['duration_unit'] ?? '')), ['DAY', 'FULL_DAY', 'NIGHT'], true)) {
+        if (date('H:i:s', $end) === '00:00:00' && date('Y-m-d', $end) > date('Y-m-d', $start)) { $end--; }
+        $startLabel = date('d/m/Y', $start);
+        $endLabel = date('d/m/Y', $end);
+        return $startLabel . ($endLabel !== $startLabel ? ' - ' . $endLabel : '');
+    }
+    return $dt($item['start_at']) . ' - ' . $dt($item['end_at']);
+};
 $map = [
     'CONFIRMED' => 'badge-info', 'ONGOING' => 'badge-info', 'PLANNED' => 'badge-info', 'IN_PROGRESS' => 'badge-info',
     'PAID' => 'badge-ok', 'COMPLETED' => 'badge-ok', 'ACTIVE' => 'badge-ok', 'VERIFIED' => 'badge-ok',
@@ -33,12 +45,19 @@ foreach ($handovers as $h) {
     $hasReturn = $hasReturn || $h['handover_type'] === 'RETURN';
 }
 $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] !== 'CANCELLED'));
+$fulfillmentLabels = [
+    'SELF_PICKUP' => 'Ambil sendiri',
+    'DELIVERY' => 'Diantar',
+    'ONSITE' => 'Jasa onsite',
+    'SERVICE' => 'Jasa onsite',
+];
 ?>
 
 <div class="page-head">
     <div>
         <a href="<?= site_url('backoffice/bookings') ?>" class="muted">&larr; Daftar booking</a>
         <h1 style="margin-top:4px;"><?= esc($bk['invoice_no']) ?></h1>
+        <p class="page-description">Lihat status booking, ringkasan customer, keuangan, dan tindak lanjut operasional di halaman ini.</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
             <span class="badge <?= esc($badge($bk['status']), 'attr') ?>"><?= esc($bk['status']) ?></span>
             <?php if ($canFinanceView): ?>
@@ -78,34 +97,287 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
     </div>
 </div>
 
-<?php if ($bk['status'] === 'PENDING' && !empty($bk['expires_at'])): ?>
-<div class="alert alert-error">Hold unit berakhir pada <?= esc($dt($bk['expires_at'])) ?>. Setelah itu booking otomatis
-    EXPIRED dan unit dilepas.</div>
-<?php endif; ?>
-<?php if ($bk['status'] === 'PENDING' && $activeAlloc === 0): ?>
-<div class="alert alert-error">Semua alokasi unit sudah dilepas, jadi booking ini tidak bisa dikonfirmasi.</div>
-<?php endif; ?>
-<?php if ($canFinanceView && $bk['status'] === 'CANCELLED' && (float) $bk['paid_total'] > 0): ?>
-<div class="alert alert-error">Booking dibatalkan tetapi pembayaran <?= esc($rp($bk['paid_total'])) ?> belum
-    dikembalikan. Catat refund di tab Pembayaran.</div>
-<?php endif; ?>
+<?php
+// Hitung langkah alur & panduan aksi berikutnya untuk admin
+$hasPendingPay = false;
+foreach ($payments as $p) {
+    if ($p['status'] === 'PENDING') {
+        $hasPendingPay = true;
+        break;
+    }
+}
+$depPendingAmt = (float) ($depSummary['pending'] ?? 0);
+$depStatusVal  = (string) ($depSummary['status'] ?? 'NONE');
+$pendingItemPickups = count(array_filter($itemProgress, static fn ($state) => !$state['picked_up']));
+$pendingItemReturns = count(array_filter($itemProgress, static fn ($state) => $state['picked_up'] && !$state['returned']));
 
-<?php if (!$closedStatus && (float) $bk['balance_due'] > 0 && $can['pay'] && (float) $bk['paid_total'] <= 0): ?>
-<div class="alert alert-warning"
-    style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-    <div>
-        <strong>Belum ada pembayaran tercatat.</strong>
-        Sisa tagihan <strong><?= esc($rp($bk['balance_due'])) ?></strong>.
-        Catat pembayaran customer di tab <em>Pembayaran</em>.
+$stepState = static function (int $idx) use ($bk, $hasPickup, $hasReturn, $closedStatus): string {
+    if ($closedStatus) {
+        return $idx === 1 ? 'done' : 'off';
+    }
+    $st = $bk['status'];
+    if ($st === 'PENDING') {
+        return $idx === 1 ? 'current' : 'todo';
+    }
+    if ($st === 'CONFIRMED') {
+        if ($idx === 1) return 'done';
+        return $idx === 2 ? 'current' : 'todo';
+    }
+    if ($st === 'ONGOING') {
+        if ($idx <= 2) return 'done';
+        return $idx === 3 ? 'current' : 'todo';
+    }
+    if ($st === 'COMPLETED') {
+        return 'done';
+    }
+    return 'todo';
+};
+
+// Tentukan satu panduan aksi utama ("Apa yang harus dilakukan sekarang?")
+$nextTitle = '';
+$nextDesc  = '';
+$nextTone  = 'info'; // info | warn | ok | danger
+$nextActions = []; // [['label' => ..., 'type' => 'tab'|'submit', 'target' => ..., 'class' => ...]]
+
+if ($bk['status'] === 'EXPIRED') {
+    $nextTone  = 'danger';
+    $nextTitle = 'Booking Kedaluwarsa (EXPIRED)';
+    $nextDesc  = 'Batas waktu pembayaran sudah lewat. Unit sudah dilepas kembali dan tidak perlu tindakan operasional.';
+} elseif ($bk['status'] === 'CANCELLED') {
+    $nextTone = 'danger';
+    if ($canFinanceView && (float) $bk['paid_total'] > 0) {
+        $nextTitle = 'Booking Dibatalkan — Perlu Refund';
+        $nextDesc  = 'Terdapat pembayaran ' . $rp($bk['paid_total']) . ' yang belum dikembalikan. Buka tab Pembayaran untuk mencatat refund.';
+        if ($can['refund']) {
+            $nextActions[] = ['label' => 'Buka Tab Pembayaran', 'type' => 'tab', 'target' => 'payments', 'class' => 'btn-primary'];
+        }
+    } else {
+        $nextTitle = 'Booking Dibatalkan (CANCELLED)';
+        $nextDesc  = 'Booking ini telah dibatalkan dan alokasi unit sudah dilepas.';
+    }
+} elseif ($bk['status'] === 'PENDING') {
+    if ($activeAlloc === 0) {
+        $nextTone  = 'danger';
+        $nextTitle = 'Alokasi Unit Kosong — Tidak Bisa Dikonfirmasi';
+        $nextDesc  = 'Semua alokasi unit sudah dilepas. Batalkan booking atau buat booking baru.';
+    } elseif ($hasPendingPay && $can['verify']) {
+        $nextTone  = 'warn';
+        $nextTitle = 'Langkah Berikutnya: Verifikasi Pembayaran';
+        $nextDesc  = 'Ada transaksi pembayaran berstatus PENDING yang perlu diverifikasi di tab Pembayaran sebelum atau saat konfirmasi.';
+        $nextActions[] = ['label' => 'Verifikasi di Tab Pembayaran', 'type' => 'tab', 'target' => 'payments', 'class' => 'btn-primary'];
+    } elseif ((float) $bk['paid_total'] <= 0 && (float) $bk['balance_due'] > 0) {
+        $nextTone  = 'warn';
+        $nextTitle = 'Langkah Berikutnya: Tunggu / Catat Pembayaran & Konfirmasi';
+        $nextDesc  = 'Sisa tagihan ' . $rp($bk['balance_due']) . ' (hold berakhir ' . ($bk['expires_at'] ? $dt($bk['expires_at']) : '-') . '). Catat pembayaran jika customer bayar manual, lalu klik Confirm.';
+        if ($can['pay']) {
+            $nextActions[] = ['label' => 'Catat Pembayaran', 'type' => 'tab', 'target' => 'payments', 'class' => 'btn-primary'];
+        }
+    } else {
+        $nextTone  = 'info';
+        $nextTitle = 'Langkah Berikutnya: Konfirmasi Booking';
+        $nextDesc  = 'Pembayaran sudah masuk. Klik tombol Confirm di kanan atas untuk mengunci booking dan lanjut ke tahap operasional.';
+    }
+} elseif ($bk['status'] === 'CONFIRMED') {
+    $nextTone = 'info';
+    if ($activeAssign === 0) {
+        $nextTitle = 'Langkah Berikutnya: Tugaskan Petugas & Serah Terima (Pickup)';
+        $nextDesc  = 'Booking sudah dikonfirmasi. Tugaskan petugas di tab Penugasan (bila perlu), lalu catat Pickup di tab Handover saat unit diserahkan.';
+        $nextActions[] = ['label' => 'Buka Penugasan', 'type' => 'tab', 'target' => 'assignment', 'class' => 'btn-ghost'];
+        if ($can['pickup']) {
+            $nextActions[] = ['label' => 'Catat Serah Terima (Pickup)', 'type' => 'tab', 'target' => 'handover', 'class' => 'btn-primary'];
+        }
+    } else {
+        $nextTitle = 'Langkah Berikutnya: Serah Terima Pengambilan (Pickup)';
+        $nextDesc  = 'Petugas sudah ditugaskan. Saat unit diambil/diantar ke customer, catat Pickup di tab Handover agar status menjadi ONGOING.';
+        if ($can['pickup']) {
+            $nextActions[] = ['label' => 'Catat Serah Terima (Pickup)', 'type' => 'tab', 'target' => 'handover', 'class' => 'btn-primary'];
+        }
+    }
+} elseif ($bk['status'] === 'ONGOING') {
+    $nextTone  = 'info';
+    if ($pendingItemPickups > 0) {
+        $nextTitle = 'Proses Per item — Masih Ada Pickup';
+        $nextDesc = $pendingItemPickups . ' item belum di-pickup dan ' . $pendingItemReturns
+            . ' item menunggu return. Setiap tindakan dicatat sesuai jadwal item.';
+        if ($can['pickup']) {
+            $nextActions[] = ['label' => 'Catat Pickup Item', 'type' => 'tab', 'target' => 'handover', 'class' => 'btn-primary'];
+        }
+        if ($can['return']) {
+            $nextActions[] = ['label' => 'Catat Return Item', 'type' => 'tab', 'target' => 'handover', 'class' => 'btn-ghost'];
+        }
+    } else {
+        $nextTitle = 'Sedang Berjalan (ONGOING) — Menunggu Pengembalian (Return)';
+        $nextDesc  = $pendingItemReturns . ' item masih digunakan customer. Catat return masing-masing item saat dikembalikan.';
+        if ($can['return']) {
+            $nextActions[] = ['label' => 'Catat Pengembalian (Return)', 'type' => 'tab', 'target' => 'handover', 'class' => 'btn-primary'];
+        }
+    }
+    if ($can['charge']) {
+        $nextActions[] = ['label' => 'Tambah Biaya / Denda', 'type' => 'tab', 'target' => 'charges', 'class' => 'btn-ghost'];
+    }
+} elseif ($bk['status'] === 'COMPLETED') {
+    if ($canFinanceView && in_array($depStatusVal, ['HELD', 'PARTIAL'], true) && $depPendingAmt > 0) {
+        $nextTone  = 'warn';
+        $nextTitle = 'Booking Selesai — Deposit Belum Dikembalikan';
+        $nextDesc  = 'Sisa deposit sebesar ' . $rp($depPendingAmt) . ' masih ditahan. Proses pengembalian deposit melalui tab Pembayaran / Deposit.';
+        $nextActions[] = ['label' => 'Lihat Tab Deposit', 'type' => 'tab', 'target' => 'deposit', 'class' => 'btn-primary'];
+    } elseif ($canFinanceView && (float) $bk['balance_due'] > 0) {
+        $nextTone  = 'warn';
+        $nextTitle = 'Booking Selesai — Masih Ada Sisa Tagihan';
+        $nextDesc  = 'Unit sudah kembali, namun masih ada sisa tagihan ' . $rp($bk['balance_due']) . '. Catat pelunasan di tab Pembayaran.';
+        $nextActions[] = ['label' => 'Buka Tab Pembayaran', 'type' => 'tab', 'target' => 'payments', 'class' => 'btn-primary'];
+    } else {
+        $nextTone  = 'ok';
+        $nextTitle = 'Semua Tahap Booking Selesai';
+        $nextDesc  = 'Unit sudah dikembalikan dan seluruh tagihan serta deposit telah diselesaikan.';
+    }
+}
+?>
+
+<style>
+.wf-box {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin-bottom: 18px;
+    box-shadow: var(--shadow-sm);
+}
+.wf-steps {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+}
+.wf-step {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--paper);
+    font-size: .84rem;
+}
+.wf-step.done {
+    background: #F0FDF4;
+    border-color: #BBF7D0;
+    color: #166534;
+}
+.wf-step.current {
+    background: var(--accent-soft);
+    border-color: #C7D2FE;
+    color: var(--accent);
+    font-weight: 600;
+}
+.wf-step.off {
+    opacity: .55;
+}
+.wf-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .76rem;
+    font-weight: 700;
+    flex-shrink: 0;
+    background: #E2E8F0;
+    color: #475569;
+}
+.wf-step.done .wf-num {
+    background: #16A34A;
+    color: #fff;
+}
+.wf-step.current .wf-num {
+    background: var(--accent);
+    color: #fff;
+}
+.wf-step small {
+    display: block;
+    font-weight: 400;
+    font-size: .74rem;
+    opacity: .82;
+}
+.next-banner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+}
+.next-banner.tone-info { background: var(--info-bg); border-color: #BFDBFE; color: #1E3A8A; }
+.next-banner.tone-warn { background: var(--warn-bg); border-color: #FDE68A; color: #92400E; }
+.next-banner.tone-ok   { background: var(--ok-bg);   border-color: #BBF7D0; color: #14532D; }
+.next-banner.tone-danger { background: var(--danger-bg); border-color: #FECACA; color: #991B1B; }
+.next-banner-title { font-weight: 700; font-size: .95rem; margin-bottom: 2px; }
+.next-banner-desc  { font-size: .86rem; opacity: .92; }
+.next-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.tab-guide {
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+    font-size: .86rem;
+    color: var(--ink-soft);
+}
+@media (max-width: 820px) {
+    .wf-steps { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 480px) {
+    .wf-steps { grid-template-columns: 1fr; }
+}
+</style>
+
+<div class="wf-box">
+    <div class="wf-steps">
+        <?php
+        $stepsMeta = [
+            1 => ['1. Booking Masuk', 'Menunggu bayar / confirm'],
+            2 => ['2. Dikonfirmasi', 'Siap assign & pickup'],
+            3 => ['3. Berjalan (Pickup)', 'Unit sedang disewa'],
+            4 => ['4. Selesai (Return)', 'Unit kembali & tutup'],
+        ];
+        foreach ($stepsMeta as $idx => [$sLabel, $sSub]):
+            $stCls = $stepState($idx);
+        ?>
+        <div class="wf-step <?= esc($stCls, 'attr') ?>">
+            <span class="wf-num"><?= $stCls === 'done' ? '✓' : $idx ?></span>
+            <div>
+                <div><?= esc($sLabel) ?></div>
+                <small><?= esc($sSub) ?></small>
+            </div>
+        </div>
+        <?php endforeach; ?>
     </div>
-    <button type="button" class="btn btn-primary btn-sm"
-        onclick="document.querySelector('[data-tab=payments]').click()">
-        Catat pembayaran
-    </button>
-</div>
-<?php endif; ?>
 
-<!-- ============ Ringkasan ============ -->
+    <?php if ($nextTitle !== ''): ?>
+    <div class="next-banner tone-<?= esc($nextTone, 'attr') ?>">
+        <div>
+            <div class="next-banner-title"><?= esc($nextTitle) ?></div>
+            <div class="next-banner-desc"><?= esc($nextDesc) ?></div>
+        </div>
+        <?php if (!empty($nextActions)): ?>
+        <div class="next-banner-actions">
+            <?php foreach ($nextActions as $act): ?>
+            <button type="button" class="btn btn-sm <?= esc($act['class'], 'attr') ?>"
+                onclick="openBookingTab('<?= esc($act['target'], 'js') ?>')">
+                <?= esc($act['label']) ?>
+            </button>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
+    </div>
+    <?php endif; ?>
+</div>
+
+<h2 class="section-heading">Ringkasan booking</h2>
 <div class="detail-grid">
 
     <div class="panel">
@@ -175,12 +447,8 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
     <div class="panel">
         <h2 class="panel-title">Ringkasan operasional</h2>
         <dl class="dl">
-            <dt>Mulai</dt>
-            <dd><?= esc($dt($bk['start_at'])) ?></dd>
-            <dt>Selesai</dt>
-            <dd><?= esc($dt($bk['end_at'])) ?> <span class="muted">(<?= (int) $days ?> hari)</span></dd>
-            <dt>Pengambilan</dt>
-            <dd><?= esc(str_replace('_', ' ', (string) ($bk['fulfillment_method'] ?? '-'))) ?></dd>
+            <dt>Periode booking</dt>
+            <dd><?= esc($dt($bk['start_at'])) ?> s/d <?= esc($dt($bk['end_at'])) ?></dd>
             <dt>Unit</dt>
             <dd><?= (int) $activeAlloc ?> teralokasi / <?= count($activeItems) ?> item</dd>
             <dt>Penugasan</dt>
@@ -194,9 +462,43 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
             </dd>
         </dl>
     </div>
+
+    <div class="panel" style="grid-column:1 / -1;">
+        <h2 class="panel-title">Metode per item</h2>
+        <?php if (!$activeItems): ?>
+        <p class="muted">Belum ada item aktif.</p>
+        <?php else: ?>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Item / jadwal</th>
+                        <th>Metode</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($activeItems as $item): ?>
+                    <?php $method = strtoupper((string) ($item['fulfillment_method'] ?? $bk['fulfillment_method'] ?? 'SELF_PICKUP')); ?>
+                    <tr>
+                        <td>
+                            <strong><?= esc($item['item_name_snapshot']) ?></strong>
+                            <div class="muted"><?= esc($itemSchedule($item)) ?></div>
+                        </td>
+                        <td>
+                            <span class="badge badge-off">
+                                <?= esc($fulfillmentLabels[$method] ?? str_replace('_', ' ', $method)) ?>
+                            </span>
+                        </td>
+                    </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php endif; ?>
+    </div>
 </div>
 
-<!-- ============ Tab ============ -->
+<h2 class="section-heading">Rincian dan proses</h2>
 <div class="panel" style="margin-top:20px;">
     <div class="tabs" role="tablist">
         <button type="button" class="tab" data-tab="items">Item &amp; unit</button>
@@ -210,7 +512,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
         <?php endif; ?>
         <button type="button" class="tab" data-tab="assignment">Penugasan <span
                 class="tab-n"><?= count($assignments) ?></span></button>
-        <button type="button" class="tab" data-tab="handover">Handover <span
+        <button type="button" class="tab" data-tab="handover">Serah terima <span
                 class="tab-n"><?= count($handovers) ?></span></button>
         <button type="button" class="tab" data-tab="documents">Dokumen</button>
         <button type="button" class="tab" data-tab="history">Riwayat</button>
@@ -218,11 +520,13 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
 
     <!-- ---------- Item & unit ---------- -->
     <section data-pane="items">
+        <div class="tab-guide">Jadwal, status operasional, dan unit yang dialokasikan untuk setiap baris item booking.</div>
         <div class="table-wrap">
             <table>
                 <thead>
                     <tr>
                         <th>Item</th>
+                        <th>Jadwal item</th>
                         <th>Qty</th>
                         <?php if ($canFinanceView): ?>
                         <th>Harga</th>
@@ -235,12 +539,14 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
                     <?php foreach ($items as $i): ?>
                     <tr>
                         <td><?= esc($i['item_name_snapshot']) ?></td>
+                        <td><?= esc($itemSchedule($i)) ?></td>
                         <td><?= esc(rtrim(rtrim((string) $i['quantity'], '0'), '.')) ?></td>
                         <?php if ($canFinanceView): ?>
                         <td><?= esc($rp($i['unit_price'])) ?></td>
                         <td><?= esc($rp($i['subtotal'])) ?></td>
                         <?php endif; ?>
-                        <td><span class="badge <?= esc($badge($i['status']), 'attr') ?>"><?= esc($i['status']) ?></span>
+                        <?php $itemStatus = $itemProgress[(int) $i['id']]['status'] ?? $i['status']; ?>
+                        <td><span class="badge <?= esc($badge($itemStatus), 'attr') ?>"><?= esc($itemStatus) ?></span>
                         </td>
                     </tr>
                     <?php endforeach; ?>
@@ -285,6 +591,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
     <?php if ($canFinanceView): ?>
     <!-- ---------- Pembayaran ---------- -->
     <section data-pane="payments">
+        <div class="tab-guide">Catat pembayaran masuk (DP/pelunasan), verifikasi bukti bayar dari customer, atau catat refund jika ada pembatalan/kelebihan bayar.</div>
         <?php if ($legacyPaid): ?>
         <div class="alert alert-success">Pembayaran <?= esc($rp($bk['paid_total'])) ?> tercatat di booking, tetapi
             belum punya riwayat transaksi. Riwayatnya dibuat otomatis saat pembayaran atau biaya pertama dicatat.</div>
@@ -299,7 +606,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
                     <input type="hidden" name="direction" value="IN">
                     <div>
                         <label>Nominal (maks <?= esc($rp($bk['balance_due'])) ?>)</label>
-                        <input type="number" name="amount" min="1" max="<?= (int) $bk['balance_due'] ?>" step="1"
+                        <input type="number" name="amount" min="1" max="<?= (int) $bk['balance_due'] ?>" step="1" data-rupiah
                             value="<?= (int) $bk['balance_due'] ?>" required>
                     </div>
                     <div>
@@ -341,17 +648,24 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
                     <?= csrf_field() ?>
                     <input type="hidden" name="direction" value="OUT">
                     <div>
-                        <label>Nominal (maks <?= esc($rp($bk['paid_total'])) ?>)</label>
-                        <input type="number" name="amount" min="1" max="<?= (int) $bk['paid_total'] ?>" step="1"
-                            required>
+                        <label>Nominal (maks <span id="refundMaxLabel"><?= esc($rp($bk['paid_total'])) ?></span>)</label>
+                        <input type="number" name="amount" min="1" max="<?= (int) $bk['paid_total'] ?>"
+                            data-refund-max="<?= (int) $bk['paid_total'] ?>"
+                            data-deposit-remaining="<?= (int) ($depSummary['refundable'] ?? 0) ?>" step="1" data-rupiah
+                            id="refundAmount" required>
                     </div>
                     <div>
                         <label>Jenis refund</label>
-                        <select name="payment_type">
+                        <select name="payment_type" id="refundPaymentType">
                             <option value="REFUND">Refund umum</option>
-                            <option value="DEPOSIT">Pengembalian deposit</option>
+                            <option value="DEPOSIT" <?= (float) $bk['balance_due'] > 0.009 ? 'disabled' : '' ?>>
+                                Pengembalian deposit<?= (float) $bk['balance_due'] > 0.009 ? ' (lunasi sisa tagihan dahulu)' : '' ?>
+                            </option>
                         </select>
                     </div>
+                    <?php if ((float) $bk['balance_due'] > 0.009): ?>
+                    <div class="full"><span class="hint">Deposit baru bisa dikembalikan setelah seluruh tagihan, termasuk biaya tambahan, lunas. Sisa tagihan saat ini <?= esc($rp($bk['balance_due'])) ?>.</span></div>
+                    <?php endif; ?>
                     <div>
                         <label>Metode</label>
                         <select name="method" required>
@@ -444,12 +758,22 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
 
     <!-- ---------- Biaya ---------- -->
     <section data-pane="charges">
+        <div class="tab-guide">Tambahkan biaya tambahan di luar harga sewa awal (misalnya keterlambatan, antar-jemput, atau klaim kerusakan).</div>
         <?php if ($can['charge']): ?>
         <div class="action-row">
             <details class="form-box">
                 <summary class="btn btn-primary btn-sm">+ Tambah biaya</summary>
                 <form method="post" action="<?= esc($base . '/charge', 'attr') ?>" class="form-grid">
                     <?= csrf_field() ?>
+                    <div class="full">
+                        <label>Item yang dikenai biaya</label>
+                        <select name="booking_item_id" required>
+                            <option value="">Pilih item</option>
+                            <?php foreach ($activeItems as $item): ?>
+                            <option value="<?= esc($item['enc'], 'attr') ?>"><?= esc($item['item_name_snapshot']) ?> · <?= esc($dt($item['start_at'])) ?> s/d <?= esc($dt($item['end_at'])) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
                     <div>
                         <label>Jenis</label>
                         <select name="charge_type" required>
@@ -467,7 +791,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
                     </div>
                     <div>
                         <label>Harga satuan</label>
-                        <input type="number" name="unit_price" min="1" step="1" required>
+                        <input type="number" name="unit_price" min="1" step="1" data-rupiah required>
                     </div>
                     <div class="full"><button type="submit" class="btn btn-primary">Simpan biaya</button></div>
                 </form>
@@ -494,7 +818,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
                     <?php foreach ($charges as $c): ?>
                     <tr>
                         <td><?= esc($chargeTypes[$c['charge_type']] ?? $c['charge_type']) ?></td>
-                        <td><?= esc($c['description']) ?><div class="muted"><?= esc($dt($c['created_at'])) ?></div>
+                        <td><?= esc($c['description']) ?><div class="muted"><?= esc($c['booking_item_name'] ?: 'Biaya booking lama / umum') ?></div><div class="muted"><?= esc($dt($c['created_at'])) ?></div>
                         </td>
                         <td><?= esc(rtrim(rtrim((string) $c['quantity'], '0'), '.')) ?> ×
                             <?= esc($rp($c['unit_price'])) ?></td>
@@ -549,6 +873,7 @@ $activeItems = array_values(array_filter($items, static fn ($i) => $i['status'] 
 
     <!-- ---------- Deposit ---------- -->
     <section data-pane="deposit">
+        <div class="tab-guide">Ringkasan uang jaminan (deposit) yang ditahan, potongan kerusakan/denda, dan riwayat pengembaliannya ke customer.</div>
         <?php
         
 $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pending'=>0,'status'=>'NONE','received_at'=>null,'refunded_at'=>null];
@@ -660,12 +985,22 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
     <?php endif; ?>
     <!-- ---------- Penugasan ---------- -->
     <section data-pane="assignment">
+        <div class="tab-guide">Tugaskan petugas/driver untuk item tertentu. Jadwal awal mengikuti periode item yang dipilih.</div>
         <?php if ($can['assign']): ?>
         <div class="action-row">
             <details class="form-box">
                 <summary class="btn btn-primary btn-sm">+ Tugaskan petugas</summary>
                 <form method="post" action="<?= esc($base . '/assign', 'attr') ?>" class="form-grid">
                     <?= csrf_field() ?>
+                    <div class="full">
+                        <label>Item booking</label>
+                        <select name="booking_item_id" id="booking-assignment-item" required>
+                            <option value="">Pilih item</option>
+                            <?php foreach ($activeItems as $item): ?>
+                            <option value="<?= esc($item['enc'], 'attr') ?>" data-start="<?= esc(str_replace(' ', 'T', substr((string) $item['start_at'], 0, 16)), 'attr') ?>" data-end="<?= esc(str_replace(' ', 'T', substr((string) $item['end_at'], 0, 16)), 'attr') ?>"><?= esc($item['item_name_snapshot']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
                     <div>
                         <label>Jenis tugas</label>
                         <select name="assignment_type" required>
@@ -686,12 +1021,11 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
                     </div>
                     <div>
                         <label>Mulai</label>
-                        <input type="datetime-local" name="start_at"
-                            value="<?= esc(date('Y-m-d\TH:i', strtotime($bk['start_at'])), 'attr') ?>">
+                        <input type="datetime-local" name="start_at" id="booking-assignment-start">
                     </div>
                     <div>
                         <label>Selesai</label>
-                        <input type="datetime-local" name="end_at">
+                        <input type="datetime-local" name="end_at" id="booking-assignment-end">
                     </div>
                     <div class="full">
                         <label>Catatan</label>
@@ -724,13 +1058,71 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
                             <?php if ($a['notes']): ?><div class="muted"><?= esc($a['notes']) ?></div>
                             <?php endif; ?>
                         </td>
-                        <td><?= esc($assignTypes[$a['assignment_type']] ?? $a['assignment_type']) ?></td>
+                        <td><?= esc($assignTypes[$a['assignment_type']] ?? $a['assignment_type']) ?><div class="muted"><?= esc($a['booking_item_name'] ?: 'Item tidak tercatat') ?></div></td>
                         <td><?= esc($dt($a['start_at'])) ?> <span class="muted">s/d
                                 <?= esc($dt($a['end_at'])) ?></span>
                         </td>
                         <td><span class="badge <?= esc($badge($a['status']), 'attr') ?>"><?= esc($a['status']) ?></span>
                         </td>
                         <td>
+                            <?php if ($can['assign'] && in_array($a['status'], ['PLANNED', 'IN_PROGRESS'], true)): ?>
+                            <?php $reassignUrl = site_url('backoffice/assignments/' . $a['enc'] . '/reassign'); ?>
+                            <details>
+                                <summary class="btn btn-ghost btn-sm">
+                                    <?= empty($a['user_id']) && empty($a['resource_id']) ? 'Tugaskan petugas' : 'Edit petugas' ?>
+                                </summary>
+                                <form method="post" class="booking-assignment-reassign"
+                                    action="<?= esc($reassignUrl, 'attr') ?>"
+                                    style="min-width:260px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fff;">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="return_to" value="booking">
+                                    <label>Pengguna</label>
+                                    <select name="user_id">
+                                        <option value="">Pilih pengguna</option>
+                                        <?php foreach ($users as $u): ?>
+                                        <option value="<?= (int) $u['id'] ?>"
+                                            <?= (int) $a['user_id'] === (int) $u['id'] ? 'selected' : '' ?>>
+                                            <?= esc($u['name']) ?> (<?= esc($u['role_name']) ?>)
+                                        </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <label style="margin-top:8px;">Resource person</label>
+                                    <select name="resource_id">
+                                        <option value="">Pilih resource person</option>
+                                        <?php foreach ($resources as $resource): ?>
+                                        <option value="<?= (int) $resource['id'] ?>"
+                                            <?= (int) $a['resource_id'] === (int) $resource['id'] ? 'selected' : '' ?>>
+                                            <?= esc($resource['resource_name'] . ' · ' . $resource['resource_code']) ?>
+                                        </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <button type="submit" class="btn btn-primary btn-sm" style="margin-top:10px;">
+                                        Simpan petugas
+                                    </button>
+                                </form>
+                            </details>
+                            <?php endif; ?>
+                            <?php if ($can['assign'] && $a['status'] === 'PLANNED' && (!empty($a['user_id']) || !empty($a['resource_id']))): ?>
+                            <form method="post"
+                                action="<?= esc(site_url('backoffice/assignments/' . $a['enc'] . '/status'), 'attr') ?>"
+                                class="inline">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="status" value="IN_PROGRESS">
+                                <input type="hidden" name="return_to" value="booking">
+                                <button type="submit" class="btn btn-primary btn-sm">Mulai</button>
+                            </form>
+                            <?php elseif ($can['assign'] && $a['status'] === 'PLANNED'): ?>
+                            <span class="muted">Tugaskan petugas sebelum mulai</span>
+                            <?php elseif ($can['assign'] && $a['status'] === 'IN_PROGRESS'): ?>
+                            <form method="post"
+                                action="<?= esc(site_url('backoffice/assignments/' . $a['enc'] . '/status'), 'attr') ?>"
+                                class="inline" onsubmit="return confirm('Tandai penugasan selesai?')">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="status" value="COMPLETED">
+                                <input type="hidden" name="return_to" value="booking">
+                                <button type="submit" class="btn btn-primary btn-sm">Selesai</button>
+                            </form>
+                            <?php endif; ?>
                             <?php if ($can['assign'] && in_array($a['status'], ['PLANNED', 'IN_PROGRESS'], true)): ?>
                             <form method="post" action="<?= esc($base . '/assign/' . $a['enc'] . '/cancel', 'attr') ?>"
                                 class="inline" onsubmit="return confirm('Batalkan penugasan ini?')">
@@ -749,10 +1141,8 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
 
     <!-- ---------- Handover ---------- -->
     <section data-pane="handover">
+        <div class="tab-guide">Pickup dan return dicatat per item. Status booking menjadi ONGOING setelah pickup pertama, lalu COMPLETED setelah semua item aktif dikembalikan.</div>
         <?php if ($can['pickup'] || $can['return']): ?>
-        <div class="action-row">
-            <a class="btn btn-ghost btn-sm" href="<?= site_url('backoffice/handovers/' . $seg) ?>">Buka form OPS-03</a>
-        </div>
         <?php if ($can['pickup'] && (float) $bk['balance_due'] > 0): ?>
         <div class="alert alert-error">Masih ada sisa tagihan <?= esc($rp($bk['balance_due'])) ?>. Pastikan sudah
             disepakati sebelum serah terima.</div>
@@ -761,76 +1151,26 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
         <div class="alert alert-error">Identitas customer belum berstatus VERIFIED.</div>
         <?php endif; ?>
 
-        <div class="action-row">
-            <details class="form-box" style="flex:1 1 100%;">
-                <summary class="btn btn-primary btn-sm">
-                    <?= $can['pickup'] ? '+ Catat serah terima (pickup)' : '+ Catat pengembalian (return)' ?>
-                </summary>
-                <form method="post" action="<?= esc($base . '/handover', 'attr') ?>"
-                    onsubmit="return confirm('Simpan handover? Status booking akan berubah menjadi <?= $can['pickup'] ? 'ONGOING' : 'COMPLETED' ?>.')">
-                    <?= csrf_field() ?>
-                    <input type="hidden" name="handover_type" value="<?= $can['pickup'] ? 'PICKUP' : 'RETURN' ?>">
-                    <div class="form-grid">
-                        <div>
-                            <label>Waktu aktual</label>
-                            <input type="datetime-local" name="actual_at" value="<?= esc($nowLocal, 'attr') ?>">
-                        </div>
-                        <div>
-                            <label>Nama penerima / pengembali</label>
-                            <input type="text" name="receiver_name" maxlength="150"
-                                value="<?= esc($bk['customer_name_snapshot'], 'attr') ?>">
-                        </div>
-                        <div class="full">
-                            <label>Lokasi</label>
-                            <input type="text" name="location" maxlength="255">
-                        </div>
-                    </div>
-
-                    <h3 class="sub-title">Kondisi per item</h3>
-                    <div class="table-wrap">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Item</th>
-                                    <th>Kondisi</th>
-                                    <th>Catatan kondisi</th>
-                                    <th>Meter</th>
-                                    <th>Aksesori</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($activeItems as $it): ?>
-                                <tr>
-                                    <td><?= esc($it['item_name_snapshot']) ?></td>
-                                    <td>
-                                        <select name="items[<?= (int) $it['id'] ?>][condition]">
-                                            <?php foreach ($conditions as $k => $v): ?><option
-                                                value="<?= esc($k, 'attr') ?>"><?= esc($v) ?></option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                    </td>
-                                    <td><input type="text" name="items[<?= (int) $it['id'] ?>][notes]" maxlength="1000">
-                                    </td>
-                                    <td><input type="number" step="0.01" name="items[<?= (int) $it['id'] ?>][meter]"
-                                            style="width:90px;"></td>
-                                    <td><input type="text" name="items[<?= (int) $it['id'] ?>][accessory]"
-                                            maxlength="1000"></td>
-                                </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <div class="form-grid" style="margin-top:12px;">
-                        <div class="full">
-                            <label>Catatan handover</label>
-                            <textarea name="notes" rows="2" maxlength="2000"></textarea>
-                        </div>
-                        <div class="full"><button type="submit" class="btn btn-primary">Simpan handover</button>
-                        </div>
-                    </div>
-                </form>
-            </details>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Item</th><th>Jadwal</th><th>Progres item</th><th>Aksi</th></tr></thead>
+                <tbody>
+                    <?php foreach ($activeItems as $item): ?>
+                    <?php $itemState = $itemProgress[(int) $item['id']] ?? ['status' => $item['status'], 'picked_up' => false, 'returned' => false]; ?>
+                    <?php $itemAction = (in_array($bk['status'], ['CONFIRMED', 'ONGOING'], true) && !$itemState['picked_up']) ? 'PICKUP' : (($bk['status'] === 'ONGOING' && $itemState['picked_up'] && !$itemState['returned']) ? 'RETURN' : null); ?>
+                    <tr>
+                        <td><?= esc($item['item_name_snapshot']) ?></td>
+                        <td><?= esc($itemSchedule($item)) ?></td>
+                        <td><span class="badge <?= esc($badge($itemState['status']), 'attr') ?>"><?= esc($itemState['status']) ?></span></td>
+                        <td>
+                            <?php if ($itemAction && ($itemAction === 'PICKUP' ? $can['pickup'] : $can['return'])): ?>
+                            <a class="btn btn-primary btn-sm" href="<?= esc(site_url('backoffice/handovers/' . $seg . '?item=' . rawurlencode($item['enc'])), 'attr') ?>">Catat <?= $itemAction === 'PICKUP' ? 'pickup' : 'return' ?></a>
+                            <?php else: ?><span class="muted">Belum ada tindakan</span><?php endif; ?>
+                        </td>
+                    </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
         </div>
         <?php endif; ?>
 
@@ -884,6 +1224,7 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
 
     <!-- ---------- Dokumen ---------- -->
     <section data-pane="documents">
+        <div class="tab-guide">Dokumen transaksi yang terhubung dengan booking ini (invoice, surat jalan, atau dokumen pendukung lainnya).</div>
         <?php if (empty($documents)): ?>
         <p class="muted">Belum ada dokumen yang tersimpan untuk booking ini. Invoice dapat dicetak dari tombol
             “Cetak
@@ -916,6 +1257,7 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
 
     <!-- ---------- Riwayat ---------- -->
     <section data-pane="history">
+        <div class="tab-guide">Jejak perubahan status dan aktivitas penting pada booking ini dari awal dibuat hingga selesai.</div>
         <ul class="timeline">
             <?php foreach ($timeline as $t): ?>
             <li>
@@ -1027,6 +1369,21 @@ $ds = $depSummary ?? ['required'=>0,'held'=>0,'withheld'=>0,'refunded'=>0,'pendi
 <script>
 var rfForm = null;
 
+var refundType = document.getElementById('refundPaymentType');
+var refundAmount = document.getElementById('refundAmount');
+var refundMaxLabel = document.getElementById('refundMaxLabel');
+
+if (refundType && refundAmount && refundMaxLabel) {
+    refundType.addEventListener('change', function() {
+        var isDeposit = refundType.value === 'DEPOSIT';
+        var maxAmount = parseInt(isDeposit ? refundAmount.dataset.depositRemaining : refundAmount.dataset.refundMax, 10) || 0;
+
+        refundAmount.max = String(maxAmount);
+        refundAmount.value = isDeposit && maxAmount > 0 ? String(maxAmount) : '';
+        refundMaxLabel.textContent = 'Rp ' + maxAmount.toLocaleString('id-ID');
+    });
+}
+
 function openRefundModal(form) {
     if (form.dataset.confirmed === '1') {
         return true;
@@ -1077,6 +1434,16 @@ function askCancel(form, hasPaid) {
     return true;
 }
 
+function openBookingTab(name) {
+    var btn = document.querySelector('[data-tab="' + name + '"]');
+    if (!btn) { return; }
+    btn.click();
+    var tablist = btn.closest('.panel');
+    if (tablist) {
+        tablist.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+}
+
 (function() {
     var tabs = document.querySelectorAll('[data-tab]');
     var panes = document.querySelectorAll('[data-pane]');
@@ -1102,5 +1469,29 @@ function askCancel(form, hasPaid) {
     });
 })();
 </script>
-
+<script>
+(() => {
+    const item = document.getElementById('booking-assignment-item');
+    const start = document.getElementById('booking-assignment-start');
+    const end = document.getElementById('booking-assignment-end');
+    if (!item || !start || !end) return;
+    const setPeriod = () => {
+        const option = item.options[item.selectedIndex];
+        if (option) {
+            start.value = option.dataset.start || '';
+            end.value = option.dataset.end || '';
+        }
+    };
+    item.addEventListener('change', setPeriod);
+    setPeriod();
+})();
+</script>
+<script>
+document.querySelectorAll('.booking-assignment-reassign').forEach(form => {
+    const user = form.querySelector('[name="user_id"]');
+    const resource = form.querySelector('[name="resource_id"]');
+    user.addEventListener('change', () => { if (user.value) resource.value = ''; });
+    resource.addEventListener('change', () => { if (resource.value) user.value = ''; });
+});
+</script>
 <?= $this->endSection() ?>

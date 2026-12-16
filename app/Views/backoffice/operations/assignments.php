@@ -23,6 +23,7 @@
         <div class="form-grid">
             <div class="full"><label for="booking_id">Booking</label><select id="booking_id" required><option value="">Pilih booking</option><?php foreach ($bookingOptions as $booking): ?><option value="<?= esc($booking['enc'], 'attr') ?>" data-start="<?= esc(str_replace(' ', 'T', substr((string) $booking['start_at'], 0, 16)), 'attr') ?>" data-end="<?= esc(str_replace(' ', 'T', substr((string) $booking['end_at'], 0, 16)), 'attr') ?>"><?= esc($booking['invoice_no'] . ' · ' . $booking['customer_name_snapshot'] . ' · ' . $booking['status']) ?></option><?php endforeach; ?></select></div>
             <div><label for="assignment_type">Jenis tugas</label><select id="assignment_type" name="assignment_type" required><?php foreach ($assignmentTypes as $value => $label): ?><option value="<?= esc($value, 'attr') ?>"><?= esc($label) ?></option><?php endforeach; ?></select></div>
+            <div class="full"><label for="assignment_item">Item booking</label><select id="assignment_item" name="booking_item_id" required disabled><option value="">Pilih booking terlebih dahulu</option></select></div>
             <div><label for="user_id">Petugas pengguna</label><select id="user_id" name="user_id"><option value="">— pilih pengguna —</option><?php foreach ($userOptions as $user): ?><option value="<?= (int) $user['id'] ?>"><?= esc($user['name']) ?></option><?php endforeach; ?></select></div>
             <div><label for="resource_id">Petugas resource</label><select id="resource_id" name="resource_id"><option value="">— pilih PERSON / STAFF —</option><?php foreach ($resourceOptions as $resource): ?><option value="<?= (int) $resource['id'] ?>"><?= esc($resource['resource_name'] . ' · ' . $resource['resource_code']) ?></option><?php endforeach; ?></select></div>
             <div><label for="start_at">Mulai</label><input id="start_at" type="datetime-local" name="start_at" required></div>
@@ -40,11 +41,12 @@
     <?php if (!$rows): ?><div class="empty-state"><p>Tidak ada penugasan yang cocok dengan filter.</p></div><?php else: ?>
     <div class="table-wrap">
         <table>
-            <thead><tr><th>Booking / customer</th><th>Assignee</th><th>Jenis tugas</th><th>Jadwal</th><th>Instruksi</th><th>Status</th><th>Aksi</th></tr></thead>
+            <thead><tr><th>Booking / customer</th><th>Item</th><th>Assignee</th><th>Jenis tugas</th><th>Jadwal</th><th>Instruksi</th><th>Status</th><th>Aksi</th></tr></thead>
             <tbody><?php foreach ($rows as $row): ?>
                 <tr>
                     <td><a class="inv" href="<?= esc($row['booking_url'], 'attr') ?>"><?= esc($row['invoice_no']) ?></a><div class="muted"><?= esc($row['customer_name_snapshot']) ?></div></td>
-                    <td><?= esc($row['assignee_name_snapshot']) ?><div class="muted"><?= $row['user_id'] ? 'Pengguna' : 'Resource person' ?></div></td>
+                    <td><?= esc($row['booking_item_name'] ?: 'Item tidak tercatat') ?></td>
+                    <td><?= esc($row['assignee_name_snapshot'] ?: 'Belum ditugaskan') ?><div class="muted"><?= $row['user_id'] ? 'Pengguna' : ($row['resource_id'] ? 'Resource person' : 'Menunggu penugasan admin') ?></div></td>
                     <td><?= esc($row['assignment_type']) ?></td>
                     <td><?= esc($row['start_at'] ?: '—') ?><div class="muted">s/d <?= esc($row['end_at'] ?: '—') ?></div></td>
                     <td><?= esc($row['notes'] ?: '—') ?></td>
@@ -60,8 +62,10 @@
                                 <button class="btn btn-primary btn-sm" type="submit">Simpan assignee</button>
                             </form>
                         </details>
-                        <?php if ($row['status'] === 'PLANNED'): ?>
+                        <?php if ($row['status'] === 'PLANNED' && (!empty($row['user_id']) || !empty($row['resource_id']))): ?>
                         <form method="post" action="<?= esc($row['status_url'], 'attr') ?>"><?= csrf_field() ?><input type="hidden" name="status" value="IN_PROGRESS"><button class="btn btn-primary btn-sm" type="submit">Mulai</button></form>
+                        <?php elseif ($row['status'] === 'PLANNED'): ?>
+                        <span class="muted">Tugaskan petugas sebelum mulai</span>
                         <?php else: ?>
                         <form method="post" action="<?= esc($row['status_url'], 'attr') ?>" onsubmit="return confirm('Tandai penugasan selesai?')"><?= csrf_field() ?><input type="hidden" name="status" value="COMPLETED"><button class="btn btn-primary btn-sm" type="submit">Selesai</button></form>
                         <?php endif; ?>
@@ -83,17 +87,44 @@
         const booking = document.getElementById('booking_id');
         const user = document.getElementById('user_id');
         const resource = document.getElementById('resource_id');
+        const item = document.getElementById('assignment_item');
         const start = document.getElementById('start_at');
         const end = document.getElementById('end_at');
+        const itemsByBooking = {};
+        <?php foreach ($bookingOptions as $booking): ?>
+        itemsByBooking[<?= json_encode($booking['enc'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>] = <?= json_encode(array_map(static fn ($entry) => ['enc' => $entry['enc'], 'name' => $entry['item_name_snapshot'], 'start' => str_replace(' ', 'T', substr((string) $entry['start_at'], 0, 16)), 'end' => str_replace(' ', 'T', substr((string) $entry['end_at'], 0, 16))], $booking['items']), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+        <?php endforeach; ?>
         booking.addEventListener('change', () => {
-            const option = booking.options[booking.selectedIndex];
-            if (option.dataset.start) start.value = option.dataset.start;
-            if (option.dataset.end) end.value = option.dataset.end;
+            item.innerHTML = '';
+            (itemsByBooking[booking.value] || []).forEach(entry => {
+                const option = document.createElement('option');
+                option.value = entry.enc;
+                option.textContent = entry.name;
+                option.dataset.start = entry.start;
+                option.dataset.end = entry.end;
+                item.appendChild(option);
+            });
+            item.disabled = !booking.value || item.options.length === 0;
+            if (item.options.length > 0) {
+                item.selectedIndex = 0;
+                start.value = item.options[0].dataset.start;
+                end.value = item.options[0].dataset.end;
+            } else {
+                start.value = '';
+                end.value = '';
+            }
+        });
+        item.addEventListener('change', () => {
+            const option = item.options[item.selectedIndex];
+            if (option) {
+                start.value = option.dataset.start;
+                end.value = option.dataset.end;
+            }
         });
         user.addEventListener('change', () => { if (user.value) resource.value = ''; });
         resource.addEventListener('change', () => { if (resource.value) user.value = ''; });
         form.addEventListener('submit', event => {
-            if (!booking.value || (!user.value && !resource.value) || (user.value && resource.value)) {
+            if (!booking.value || !item.value || (!user.value && !resource.value) || (user.value && resource.value)) {
                 event.preventDefault();
                 return;
             }

@@ -53,14 +53,14 @@
                     <?php if ($row['repair_url']): ?><a class="btn btn-ghost btn-sm" href="<?= esc($row['repair_url'], 'attr') ?>">Jadwalkan repair</a><?php endif; ?>
                     <?php if ($canManage && $row['status'] === 'REPORTED'): ?>
                     <details class="form-box"><summary>Review</summary><form method="post" action="<?= esc($row['review_url'], 'attr') ?>">
-                        <?= csrf_field() ?><label>Estimasi biaya</label><input type="number" name="estimated_cost" min="0" step="1" value="<?= esc((string) $row['estimated_cost'], 'attr') ?>" required>
+                        <?= csrf_field() ?><label>Estimasi biaya</label><input type="number" name="estimated_cost" min="0" step="1" value="<?= esc((string) (int) $row['estimated_cost'], 'attr') ?>" data-rupiah required>
                         <label>Catatan review</label><textarea name="description" rows="3" maxlength="2000" required><?= esc($row['description']) ?></textarea>
                         <button class="btn btn-primary btn-sm" type="submit">Simpan review</button>
                     </form></details>
                     <?php endif; ?>
                     <?php if ($canManage && $row['status'] === 'REVIEWED'): ?>
                     <details class="form-box"><summary>Buat biaya</summary><form method="post" action="<?= esc($row['charge_url'], 'attr') ?>" onsubmit="return confirm('Tambahkan biaya ini ke tagihan booking?')">
-                        <?= csrf_field() ?><label>Nominal biaya</label><input type="number" name="amount" min="1" step="1" value="<?= esc((string) $row['estimated_cost'], 'attr') ?>" required>
+                        <?= csrf_field() ?><label>Nominal biaya</label><input type="number" name="amount" min="1" step="1" value="<?= esc((string) (int) $row['estimated_cost'], 'attr') ?>" data-rupiah required>
                         <button class="btn btn-primary btn-sm" type="submit">Buat charge</button>
                     </form></details>
                     <?php endif; ?>

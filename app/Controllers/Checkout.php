@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Libraries\BookingDateRange;
+use App\Libraries\BookingFulfillmentAssignment;
 use App\Models\CatalogItemModel;
 use App\Models\CustomerModel;
 use App\Models\BookingModel;
@@ -28,25 +30,9 @@ class Checkout extends BaseController
         return session()->get(self::CART_KEY) ?? [];
     }
 
-    /**
-     * FUNGSI BARU: Menyesuaikan jam mulai & selesai.
-     * Jika pricing_unit == 'FULL_DAY', paksa 00:00 - 23:59.
-     */
-        private function normalizeDates(array $product, string $startAt, string $endAt): array
+    private function normalizeDates(array $product, string $startAt, string $endAt): array
     {
-        $pricingUnit = $product['pricing_unit'] ?? 'DAY';
-        
-        // Jika pakai DAY (Hari) atau FULL_DAY, paksa jadi 00:00 - 23:59
-        if (in_array($pricingUnit, ['DAY', 'FULL_DAY'])) {
-            $startDate = date('Y-m-d', strtotime($startAt));
-            
-            $newStart = $startDate . ' 00:00:00';
-            $newEnd   = $startDate . ' 23:59:59';
-            
-            return [$newStart, $newEnd];
-        }
-        
-        return [$startAt, $endAt];
+        return BookingDateRange::normalize($product, $startAt, $endAt);
     }
 
     public function langsung()
@@ -249,27 +235,50 @@ public function langsungLanjut()
     public function simpanFulfillment()
     {
         $items = $this->request->getPost('items');
+        $cart = $this->getCart();
+        if (!is_array($items) || !$items || !$cart) {
+            return redirect()->back()->withInput()->with('error', 'Pilih metode pemenuhan untuk setiap item booking.');
+        }
 
+        $catalogModel = new CatalogItemModel();
         $rules = [];
-        if (!empty($items)) {
-            foreach ($items as $index => $item) {
-                $rules["items.{$index}.fulfillment_method"] = 'required|in_list[SELF_PICKUP,DELIVERY,ONSITE,SERVICE]';
+        $fulfillmentData = [];
+        foreach ($items as $index => $item) {
+            if (!is_array($item)) {
+                return redirect()->back()->withInput()->with('error', 'Data metode pemenuhan tidak valid.');
             }
+            $cartKey = (string) ($item['cart_key'] ?? '');
+            if ($cartKey === '' || !array_key_exists($cartKey, $cart) || isset($fulfillmentData[$cartKey])) {
+                return redirect()->back()->withInput()->with('error', 'Item booking tidak cocok dengan keranjang.');
+            }
+            $product = $catalogModel->find((int) ($cart[$cartKey]['catalog_item_id'] ?? 0));
+            if (!$product) {
+                return redirect()->back()->withInput()->with('error', 'Item pada keranjang sudah tidak tersedia.');
+            }
+
+            $method = strtoupper(trim((string) ($item['fulfillment_method'] ?? '')));
+            $isService = strtoupper((string) ($product['item_type'] ?? '')) === 'SERVICE';
+            $allowedMethods = $isService ? 'ONSITE' : 'SELF_PICKUP,DELIVERY,ONSITE,SERVICE';
+            $rules["items.{$index}.fulfillment_method"] = 'required|in_list[' . $allowedMethods . ']';
+            if (in_array($method, ['DELIVERY', 'ONSITE', 'SERVICE'], true)) {
+                $rules["items.{$index}.pickup_address"] = 'required|min_length[5]|max_length[500]';
+            }
+
+            $fulfillmentData[$cartKey] = [
+                'cart_key' => $cartKey,
+                'catalog_item_id' => (int) $product['id'],
+                'fulfillment_method' => $method,
+                'pickup_address' => trim((string) ($item['pickup_address'] ?? '')),
+                'return_address' => trim((string) ($item['return_address'] ?? '')),
+            ];
+        }
+
+        if (count($fulfillmentData) !== count($cart)) {
+            return redirect()->back()->withInput()->with('error', 'Pilih metode pemenuhan untuk setiap item booking.');
         }
 
         if (!$this->validate($rules)) {
             return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
-        }
-
-        $fulfillmentData = [];
-        foreach ($items as $index => $item) {
-            $fulfillmentData[$item['cart_key']] = [
-                'cart_key' => $item['cart_key'] ?? $index,
-                'catalog_item_id' => $item['catalog_item_id'],
-                'fulfillment_method' => $item['fulfillment_method'],
-                'pickup_address' => $item['pickup_address'] ?? null,
-                'return_address' => $item['return_address'] ?? null,
-            ];
         }
 
         session()->set(self::CHECKOUT_KEY, array_merge(
@@ -525,6 +534,26 @@ public function langsungLanjut()
                     'pickup_address' => $itemFulfillment['pickup_address'],
                     'return_address' => $itemFulfillment['return_address'],
                 ]);
+
+                $assignment = BookingFulfillmentAssignment::forItem(
+                    (int) $bookingId,
+                    (int) $bookingItemId,
+                    [
+                        'fulfillment_method' => $itemFulfillment['fulfillment_method'],
+                        'start_at' => $cl['start_at'],
+                        'end_at' => $cl['end_at'],
+                        'pickup_address' => $itemFulfillment['pickup_address'],
+                    ]
+                );
+                if ($assignment) {
+                    $existingTask = $db->table('assignments')
+                        ->where('booking_item_id', (int) $bookingItemId)
+                        ->where('assignment_type', $assignment['assignment_type'])
+                        ->countAllResults();
+                    if ($existingTask === 0) {
+                        $db->table('assignments')->insert($assignment);
+                    }
+                }
 
                 $plan = $availabilityModel->allocateResources(
                     (int) $product['id'],

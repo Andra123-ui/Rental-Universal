@@ -98,7 +98,7 @@
                 </div>
                 <div>
                     <label for="mc">Biaya (Rp)</label>
-                    <input type="number" id="mc" name="cost" min="0" step="1" value="<?= esc(old('cost', '0')) ?>">
+                    <input type="number" id="mc" name="cost" min="0" step="1" value="<?= esc(old('cost', '0')) ?>" data-rupiah>
                 </div>
                 <div>
                     <label for="mm">Meter (odometer / jam)</label>

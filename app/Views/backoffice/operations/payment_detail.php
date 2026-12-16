@@ -83,6 +83,9 @@
 <div class="panel" id="refund" style="margin-top:20px">
     <h2 class="panel-title">Refund / pengembalian dana</h2>
     <p class="muted">Catat transaksi keluar untuk booking ini. Refund deposit dibatasi saldo deposit yang tersedia setelah potongan kerusakan.</p>
+    <?php if ($payment['payment_type'] === 'DEPOSIT' && (float) $payment['balance_due'] > 0.009): ?>
+    <div class="alert alert-warning">Deposit belum bisa dikembalikan. Lunasi seluruh tagihan, termasuk biaya tambahan, terlebih dahulu. Sisa tagihan saat ini Rp <?= number_format((float) $payment['balance_due'], 0, ',', '.') ?>.</div>
+    <?php else: ?>
     <form method="post" action="<?= esc($refundUrl, 'attr') ?>" onsubmit="return confirm('Simpan transaksi refund?')">
         <?= csrf_field() ?>
         <input type="hidden" name="direction" value="OUT">
@@ -98,6 +101,7 @@
             <div class="full"><button type="submit" class="btn btn-primary">Catat refund</button></div>
         </div>
     </form>
+    <?php endif; ?>
 </div>
 <?php endif; ?>
 

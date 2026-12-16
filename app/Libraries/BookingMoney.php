@@ -86,6 +86,13 @@ class BookingMoney
         'balance_due'    => $balance,
         'payment_status' => $ps,
     ]);
+
+    if ($ps === 'PAID') {
+        $this->db->table('booking_charges')
+            ->where('booking_id', $id)
+            ->whereIn('status', ['PENDING', 'INVOICED'])
+            ->update(['status' => 'PAID']);
+    }
 }
 
     /**

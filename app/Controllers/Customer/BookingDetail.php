@@ -12,6 +12,8 @@ use App\Models\HandoverDetailModel;
 use App\Models\HandoverModel;
 use App\Models\PaymentModel;
 use App\Models\SecurityDepositModel;
+use App\Libraries\BookingItemLifecycle;
+use App\Libraries\BookingMoney;
 use CodeIgniter\Exceptions\PageNotFoundException;
 
 class BookingDetail extends BaseCustomerController
@@ -80,7 +82,10 @@ class BookingDetail extends BaseCustomerController
         $deposit = $this->depositModel->getByBookingId($bookingId);
 
         // Biaya tambahan / denda
-        $charges = $this->chargeModel->getByBookingId($bookingId);
+        $charges = array_values(array_filter(
+            $this->chargeModel->getByBookingId($bookingId),
+            static fn ($charge) => !in_array($charge['status'], BookingMoney::CHARGE_OFF, true)
+        ));
 
         // Serah terima / handovers
         $handovers = $this->handoverModel->getByBookingId($bookingId);
@@ -88,6 +93,16 @@ class BookingDetail extends BaseCustomerController
             $h['details'] = $this->handoverDetailModel->getByHandoverId((int) $h['id']);
         }
         unset($h);
+        $handoverEvents = [];
+        foreach ($handovers as $handover) {
+            foreach ($handover['details'] as $detail) {
+                $handoverEvents[] = [
+                    'booking_item_id' => $detail['booking_item_id'],
+                    'handover_type'   => $handover['handover_type'],
+                ];
+            }
+        }
+        $itemProgress = BookingItemLifecycle::summarize($items, $handoverEvents, (string) $booking['status'])['items'];
 
         // Dokumen transaksi
         $documents = $this->documentModel->getByBookingId($bookingId);
@@ -108,6 +123,7 @@ class BookingDetail extends BaseCustomerController
             ],
             'booking'       => $booking,
             'items'         => $items,
+            'itemProgress'  => $itemProgress,
             'payments'      => $payments,
             'deposit'       => $deposit,
             'charges'       => $charges,
@@ -146,7 +162,10 @@ class BookingDetail extends BaseCustomerController
         $items    = $this->bookingItemModel->where('booking_id', $booking['id'])->findAll();
         $payments = $this->paymentModel->getPaymentsByBooking($booking['id']);
         $deposit  = $this->depositModel->getByBookingId($booking['id']);
-        $charges  = $this->chargeModel->getByBookingId($booking['id']);
+        $charges  = array_values(array_filter(
+            $this->chargeModel->getByBookingId((int) $booking['id']),
+            static fn ($charge) => !in_array($charge['status'], BookingMoney::CHARGE_OFF, true)
+        ));
         $branch   = !empty($booking['branch_id']) ? $this->branchModel->find($booking['branch_id']) : null;
 
         return view('customer/bookings/print', [

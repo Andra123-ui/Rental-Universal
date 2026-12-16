@@ -16,9 +16,9 @@ class Payment extends BaseController
     protected const PAYMENT_WINDOW_MINUTES = 15;
 
     /**
-     * Status yang sudah tidak boleh dibayar lagi
+     * Booking selesai tetap dapat memiliki biaya pasca-sewa yang perlu dibayar.
      */
-    protected const BLOCKED_STATUSES = ['CANCELLED', 'COMPLETED'];
+    protected const BLOCKED_STATUSES = ['CANCELLED'];
 
     protected BookingModel $bookingModel;
     protected PaymentModel $paymentModel;
@@ -71,7 +71,7 @@ class Payment extends BaseController
             return redirect()->to('/checkout/berhasil/' . $invoiceNo);
         }
 
-        // Dibatalkan / selesai
+        // Booking dibatalkan
         if (in_array($booking['status'], self::BLOCKED_STATUSES, true)) {
             return redirect()->to('/track/' . $invoiceNo)
                 ->with('error', 'Booking tidak dapat dibayar.');

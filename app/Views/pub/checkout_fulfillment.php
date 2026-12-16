@@ -257,6 +257,12 @@
             <?php endforeach; ?>
         </div>
         <?php endif; ?>
+        <?php if (session()->getFlashdata('error')): ?>
+        <div class="alert-box alert-warn"
+            style="margin-bottom: 20px; border-left: 4px solid #EF4444; background: #FEF2F2; color: #991B1B; padding: 16px; border-radius: 8px;">
+            <?= esc(session()->getFlashdata('error')) ?>
+        </div>
+        <?php endif; ?>
 
         <form method="post" action="<?= base_url('/checkout/fulfillment') ?>" style="max-width:850px; margin: 0 auto;">
             <?= csrf_field() ?>
@@ -266,6 +272,13 @@
             <?php
         $branchName = $item['branch_name'] ?? 'Cabang Terpilih';
         $branchAddress = $item['branch_address'] ?? 'Alamat cabang tidak tersedia. Silakan hubungi admin.';
+        $isService = strtoupper((string) ($item['item_type'] ?? '')) === 'SERVICE';
+        $methods = $isService
+            ? ['ONSITE' => ['label' => 'Jasa ke lokasi Anda', 'desc' => 'Teknisi kami datang ke alamat customer sesuai jadwal item.']]
+            : [
+                'SELF_PICKUP' => ['label' => 'Ambil Sendiri', 'desc' => 'Ambil & kembalikan ke lokasi kami.'],
+                'DELIVERY' => ['label' => 'Diantar (Driver)', 'desc' => 'Kami antar ke alamat Anda.'],
+            ];
         ?>
 
             <div class="fulfill-card">
@@ -303,17 +316,13 @@
                             Pilih Metode Pemenuhan
                         </label>
                         <div class="method-grid">
-                            <?php
-                $methods = [
-                  'SELF_PICKUP' => ['label' => 'Ambil Sendiri', 'desc' => 'Ambil & kembalikan ke lokasi kami.'],
-                  'DELIVERY' => ['label' => 'Diantar (Driver)', 'desc' => 'Kami antar ke alamat Anda.'],
-                ];
-                foreach ($methods as $val => $m):
+                            <?php foreach ($methods as $val => $m):
                   $inputId = "method_{$index}_{$val}";
                 ?>
                             <label class="method-card" for="<?= $inputId ?>">
                                 <input type="radio" id="<?= $inputId ?>" name="items[<?= $index ?>][fulfillment_method]"
-                                    value="<?= $val ?>" onchange="handleMethodChange(<?= $index ?>)" required>
+                                    value="<?= $val ?>" onchange="handleMethodChange(<?= $index ?>)" required
+                                    <?= $isService && $val === 'ONSITE' ? 'checked' : '' ?>>
                                 <div class="method-content">
                                     <div class="radio-circle"></div>
                                     <div>
@@ -340,14 +349,15 @@
                     </div>
 
                     <!-- Alamat Pengantaran (Tampil jika Diantar) -->
-                    <div id="delivery_wrap_<?= $index ?>" style="display: none;">
+                    <div id="delivery_wrap_<?= $index ?>" style="display: <?= $isService ? 'block' : 'none' ?>;">
                         <label for="pickup_<?= $index ?>"
                             style="font-weight:600; font-size:0.85rem; color: var(--text-main); margin-bottom:6px; display:block;">
-                            Alamat Pengantaran
+                            <?= $isService ? 'Alamat Lokasi Jasa' : 'Alamat Pengantaran' ?>
                         </label>
                         <textarea id="pickup_<?= $index ?>" name="items[<?= $index ?>][pickup_address]"
                             class="fulfill-input" rows="3"
-                            placeholder="Isi alamat lengkap pengantaran (Jalan, No, Kelurahan, Kota)"></textarea>
+                            <?= $isService ? 'required' : '' ?>
+                            placeholder="<?= $isService ? 'Isi alamat tempat teknisi akan memberikan layanan' : 'Isi alamat lengkap pengantaran (Jalan, No, Kelurahan, Kota)' ?>"></textarea>
                     </div>
 
                     <!-- Hidden input -->
@@ -409,6 +419,8 @@ function toggleAccordion(index) {
 
 function handleMethodChange(index) {
     const methodPickup = document.getElementById('method_' + index + '_SELF_PICKUP');
+    const methodDelivery = document.getElementById('method_' + index + '_DELIVERY');
+    const methodOnsite = document.getElementById('method_' + index + '_ONSITE');
     const infoCabang = document.getElementById('pickup_info_' + index);
     const wrapDelivery = document.getElementById('delivery_wrap_' + index);
     const textarea = wrapDelivery.querySelector('textarea');
@@ -416,10 +428,14 @@ function handleMethodChange(index) {
     if (methodPickup && methodPickup.checked) {
         infoCabang.style.display = 'flex';
         wrapDelivery.style.display = 'none';
+        textarea.required = false;
         if (textarea) textarea.value = '';
     } else {
         infoCabang.style.display = 'none';
         wrapDelivery.style.display = 'block';
+        textarea.required = Boolean(
+            (methodDelivery && methodDelivery.checked) || (methodOnsite && methodOnsite.checked)
+        );
     }
 }
 </script>

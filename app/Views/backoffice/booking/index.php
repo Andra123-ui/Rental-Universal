@@ -24,7 +24,10 @@ $to    = min($total, $page * $perPage);
 ?>
 
 <div class="page-head">
-    <h1>Daftar Booking</h1>
+    <div>
+        <h1>Daftar Booking</h1>
+        <p class="page-description">Pantau status booking, cari transaksi, dan lanjutkan ke detail untuk pembayaran atau proses operasional.</p>
+    </div>
     <div class="quick">
         <?php if ($canManage): ?>
         <a href="<?= esc($base . '/export' . $qs(), 'attr') ?>" class="btn btn-ghost">Export CSV</a>
@@ -43,11 +46,11 @@ $to    = min($total, $page * $perPage);
                 placeholder="Invoice, nama, atau no. HP">
         </div>
         <div>
-            <label for="from">Sewa dari</label>
+            <label for="from">Periode sewa dari</label>
             <input type="date" id="from" name="from" value="<?= esc($filters['from'], 'attr') ?>">
         </div>
         <div>
-            <label for="to">Sampai</label>
+            <label for="to">Periode sewa sampai</label>
             <input type="date" id="to" name="to" value="<?= esc($filters['to'], 'attr') ?>">
         </div>
         <div>

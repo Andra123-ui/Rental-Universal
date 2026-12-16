@@ -5,6 +5,18 @@ $dt = static function ($v) {
     $t = strtotime($v);
     return date('H:i', $t) === '00:00' ? date('d/m/Y', $t) : date('d/m/Y H:i', $t);
 };
+$itemSchedule = static function (array $item) use ($dt) {
+    $start = strtotime((string) $item['start_at']);
+    $end = strtotime((string) $item['end_at']);
+    if (!$start || !$end) { return '-'; }
+    if (in_array(strtoupper((string) ($item['duration_unit'] ?? '')), ['DAY', 'FULL_DAY', 'NIGHT'], true)) {
+        if (date('H:i:s', $end) === '00:00:00' && date('Y-m-d', $end) > date('Y-m-d', $start)) { $end--; }
+        $startLabel = date('d/m/Y', $start);
+        $endLabel = date('d/m/Y', $end);
+        return $startLabel . ($endLabel !== $startLabel ? ' - ' . $endLabel : '');
+    }
+    return $dt($item['start_at']) . ' - ' . $dt($item['end_at']);
+};
 $qty = static fn ($v) => rtrim(rtrim((string) $v, '0'), '.');
 $bizName = $business['business_name'] ?? 'Rental Universal';
 ?>
@@ -223,8 +235,8 @@ $bizName = $business['business_name'] ?? 'Rental Universal';
                 <?php if (!empty($bk['customer_email_snapshot'])): ?><br><?= esc($bk['customer_email_snapshot']) ?><?php endif; ?>
             </div>
             <div>
-                <h3>Periode sewa</h3>
-                <?= esc($dt($bk['start_at'])) ?> – <?= esc($dt($bk['end_at'])) ?><br>
+                <h3>Jadwal sewa</h3>
+                <span>Jadwal tiap item tercantum di rincian invoice.</span><br>
                 <span class="muted"><?= esc(str_replace('_', ' ', (string) $bk['fulfillment_method'])) ?></span>
             </div>
         </div>
@@ -233,6 +245,7 @@ $bizName = $business['business_name'] ?? 'Rental Universal';
             <thead>
                 <tr>
                     <th>Item</th>
+                    <th>Jadwal</th>
                     <th class="num">Qty</th>
                     <th class="num">Harga</th>
                     <th class="num">Subtotal</th>
@@ -242,6 +255,7 @@ $bizName = $business['business_name'] ?? 'Rental Universal';
                 <?php foreach ($items as $i): ?>
                 <tr>
                     <td><?= esc($i['item_name_snapshot']) ?></td>
+                    <td><?= esc($itemSchedule($i)) ?></td>
                     <td class="num"><?= esc($qty($i['quantity'])) ?></td>
                     <td class="num"><?= esc($rp($i['unit_price'])) ?></td>
                     <td class="num"><?= esc($rp($i['subtotal'])) ?></td>
@@ -250,6 +264,7 @@ $bizName = $business['business_name'] ?? 'Rental Universal';
                 <?php foreach ($charges as $c): ?>
                 <tr>
                     <td><?= esc($c['description']) ?></td>
+                    <td><?= esc($c['booking_item_name'] ?? 'Semua booking') ?></td>
                     <td class="num"><?= esc($qty($c['quantity'])) ?></td>
                     <td class="num"><?= esc($rp($c['unit_price'])) ?></td>
                     <td class="num"><?= esc($rp($c['amount'])) ?></td>

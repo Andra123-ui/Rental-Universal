@@ -3,6 +3,7 @@
 namespace App\Controllers\Backoffice;
 
 use App\Controllers\BaseController;
+use App\Libraries\BookingItemLifecycle;
 use App\Libraries\BookingMoney;
 
 class BookingDetailController extends BaseController
@@ -64,6 +65,13 @@ class BookingDetailController extends BaseController
             ? $db->table('users')->where('id', $bk['created_by_user_id'])->get()->getRow('name') : null;
 
         $items = $db->table('booking_items')->where('booking_id', $id)->orderBy('id')->get()->getResultArray();
+        foreach ($items as &$item) {
+            $item['enc'] = id_encode((int) $item['id']);
+            if (empty($item['fulfillment_method'])) {
+                $item['fulfillment_method'] = $bk['fulfillment_method'] ?? 'SELF_PICKUP';
+            }
+        }
+        unset($item);
 
         $allocs = $db->table('booking_resource_allocations a')
             ->select('a.*, i.item_name_snapshot, r.resource_name, r.resource_code')
@@ -86,7 +94,10 @@ class BookingDetailController extends BaseController
         }
         unset($p);
 
-        $charges = $db->table('booking_charges')->where('booking_id', $id)->orderBy('id', 'DESC')->get()->getResultArray();
+        $charges = $db->table('booking_charges c')
+            ->select('c.*, i.item_name_snapshot AS booking_item_name')
+            ->join('booking_items i', 'i.id = c.booking_item_id', 'left')
+            ->where('c.booking_id', $id)->orderBy('c.id', 'DESC')->get()->getResultArray();
         foreach ($charges as &$c) {
             $c['enc'] = id_encode((int) $c['id']);
         }
@@ -136,6 +147,7 @@ class BookingDetailController extends BaseController
         $depNet      = max(0.0, $depRequired - $depWithheld);
         $depRefunded = $depOut;
         $depPending  = max(0.0, $depNet - $depRefunded);
+        $depRefundable = max(0.0, $depIn - $depRefunded - $depWithheld);
 
         if ($depRequired <= 0) {
             $depStatus = 'NONE';
@@ -155,6 +167,7 @@ class BookingDetailController extends BaseController
     'withheld'    => $depWithheld,
     'refunded'    => $depRefunded,
     'pending'     => $depPending,
+    'refundable'  => $depRefundable,
     'status'      => $depStatus,
     'received_at' => $depReceivedAt,
     'refunded_at' => $depRefundedAt,
@@ -162,7 +175,10 @@ class BookingDetailController extends BaseController
 
         $deposit = null; // kompatibilitas view lama — tidak dipakai lagi
 
-        $assignments = $db->table('assignments')->where('booking_id', $id)->orderBy('id', 'DESC')->get()->getResultArray();
+        $assignments = $db->table('assignments a')
+            ->select('a.*, i.item_name_snapshot AS booking_item_name')
+            ->join('booking_items i', 'i.id = a.booking_item_id', 'left')
+            ->where('a.booking_id', $id)->orderBy('a.id', 'DESC')->get()->getResultArray();
         foreach ($assignments as &$s) {
             $s['enc'] = id_encode((int) $s['id']);
         }
@@ -183,6 +199,16 @@ class BookingDetailController extends BaseController
                 ->where('d.handover_id', $h['id'])->orderBy('d.id')->get()->getResultArray();
         }
         unset($h);
+        $handoverEvents = [];
+        foreach ($handovers as $handover) {
+            foreach ($handover['details'] as $detail) {
+                $handoverEvents[] = [
+                    'booking_item_id' => $detail['booking_item_id'],
+                    'handover_type'   => $handover['handover_type'],
+                ];
+            }
+        }
+        $itemLifecycle = BookingItemLifecycle::summarize($items, $handoverEvents, (string) $bk['status']);
 
         $documents = $db->table('booking_documents')->where('booking_id', $id)->orderBy('id', 'DESC')->get()->getResultArray();
         $damages   = $db->table('damages')->where('booking_id', $id)->orderBy('id', 'DESC')->get()->getResultArray();
@@ -227,6 +253,19 @@ class BookingDetailController extends BaseController
         }
         $users = $uq->orderBy('u.name')->get()->getResultArray();
 
+        $resourceQuery = $db->table('resources')
+            ->select('id, resource_name, resource_code, branch_id')
+            ->whereIn('resource_type', ['PERSON', 'STAFF'])
+            ->where('status', 'AVAILABLE')
+            ->where('deleted_at', null);
+        if (!empty($bk['branch_id'])) {
+            $resourceQuery->groupStart()
+                ->where('branch_id', (int) $bk['branch_id'])
+                ->orWhere('branch_id', null)
+                ->groupEnd();
+        }
+        $resources = $resourceQuery->orderBy('resource_name')->get()->getResultArray();
+
         $st   = $bk['status'];
         $open = !in_array($st, self::CLOSED, true);
         $can  = [
@@ -238,8 +277,10 @@ class BookingDetailController extends BaseController
             'verify'  => $this->may('payment.verify'),
             'charge'  => $this->may('charge.manage') && $open,
             'assign'  => $operationsManage && $open && $st !== 'COMPLETED',
-            'pickup'  => $operationsManage && $st === 'CONFIRMED' && !$hasPickup,
-            'return'  => $operationsManage && $st === 'ONGOING' && !$hasReturn,
+            'pickup'  => $operationsManage && in_array($st, ['CONFIRMED', 'ONGOING'], true)
+                && count(array_filter($itemLifecycle['items'], static fn ($state) => !$state['picked_up'])) > 0,
+            'return'  => $operationsManage && $st === 'ONGOING'
+                && count(array_filter($itemLifecycle['items'], static fn ($state) => $state['picked_up'] && !$state['returned'])) > 0,
         ];
 
         $paidRows = 0;
@@ -260,6 +301,7 @@ class BookingDetailController extends BaseController
             'branch'          => $branch,
             'createdBy'       => $createdBy,
             'items'           => $items,
+            'itemProgress'    => $itemLifecycle['items'],
             'allocs'          => $allocs,
             'activeAlloc'     => $activeAlloc,
             'payments'        => $payments,
@@ -274,6 +316,7 @@ class BookingDetailController extends BaseController
             'damages'         => $damages,
             'timeline'        => $timeline,
             'users'           => $users,
+            'resources'       => $resources,
             'can'             => $can,
             'canFinanceView'  => $canFinanceView,
             'canViewInvoice'  => $canViewInvoice,
@@ -308,7 +351,11 @@ class BookingDetailController extends BaseController
             'business' => function_exists('site_business') ? (array) site_business() : [],
             'branch'   => $bk['branch_id'] ? $db->table('branches')->where('id', $bk['branch_id'])->get()->getRowArray() : null,
             'items'    => $db->table('booking_items')->where('booking_id', $id)->where('status !=', 'CANCELLED')->orderBy('id')->get()->getResultArray(),
-            'charges'  => $db->table('booking_charges')->where('booking_id', $id)->whereNotIn('status', BookingMoney::CHARGE_OFF)->orderBy('id')->get()->getResultArray(),
+            'charges'  => $db->table('booking_charges c')
+                ->select('c.*, i.item_name_snapshot AS booking_item_name')
+                ->join('booking_items i', 'i.id = c.booking_item_id', 'left')
+                ->where('c.booking_id', $id)->whereNotIn('c.status', BookingMoney::CHARGE_OFF)
+                ->orderBy('c.id')->get()->getResultArray(),
         ]);
     }
 
@@ -379,6 +426,12 @@ class BookingDetailController extends BaseController
                 $rawType = (string) $this->request->getPost('payment_type');
                 $type    = ($rawType === 'DEPOSIT') ? 'DEPOSIT' : 'REFUND';
                 if ($type === 'DEPOSIT') {
+                    if ((float) $bk['balance_due'] > 0.009) {
+                        throw new \DomainException(
+                            'Deposit belum bisa dikembalikan. Lunasi seluruh sisa tagihan, termasuk biaya tambahan, terlebih dahulu (Rp '
+                            . number_format((float) $bk['balance_due'], 0, ',', '.') . ').'
+                        );
+                    }
                     $received = (float) ($this->conn->table('payments')->selectSum('amount', 'total')
                         ->where('booking_id', $id)->where('payment_type', 'DEPOSIT')
                         ->where('direction', 'IN')->where('status', 'PAID')->get()->getRow('total') ?? 0);
@@ -532,25 +585,26 @@ class BookingDetailController extends BaseController
             if (!isset(self::CHARGE_TYPES[$type])) {
                 throw new \DomainException('Pilih jenis biaya.');
             }
+            if (!$itemId) {
+                throw new \DomainException('Pilih item booking yang dikenai biaya.');
+            }
             if ($desc === null) {
                 throw new \DomainException('Keterangan biaya wajib diisi.');
             }
             if ($qty === null || $qty <= 0 || $qty > 100000 || $unit === null || $unit <= 0 || $unit > 999999999999) {
                 throw new \DomainException('Jumlah dan harga satuan harus lebih dari 0.');
             }
-            if ($itemSeg !== '') {
-                $item = $itemId ? $this->conn->table('booking_items')->where('id', (int) $itemId)
-                    ->where('booking_id', $id)->where('status !=', 'CANCELLED')->get()->getRowArray() : null;
-                if (!$item) {
-                    throw new \DomainException('Item booking tidak valid atau sudah dibatalkan.');
-                }
+            $item = $this->conn->table('booking_items')->where('id', (int) $itemId)
+                ->where('booking_id', $id)->where('status !=', 'CANCELLED')->get()->getRowArray();
+            if (!$item) {
+                throw new \DomainException('Item booking tidak valid atau sudah dibatalkan.');
             }
 
             $amount = round($qty * $unit, 2);
 
             $this->conn->table('booking_charges')->insert([
                 'booking_id'         => $id,
-                'booking_item_id'    => $itemId ? (int) $itemId : null,
+                'booking_item_id'    => (int) $itemId,
                 'charge_type'        => $type,
                 'description'        => $desc,
                 'quantity'           => $qty,
@@ -626,8 +680,16 @@ class BookingDetailController extends BaseController
             $type   = (string) $this->request->getPost('assignment_type');
             $userId = (int) $this->request->getPost('user_id');
             $resourceId = (int) $this->request->getPost('resource_id');
-            $start  = $this->parseDt($this->request->getPost('start_at')) ?? $this->storedDt($bk['start_at'] ?? null);
-            $end    = $this->parseDt($this->request->getPost('end_at')) ?? $this->storedDt($bk['end_at'] ?? null);
+            $itemId = id_decode((string) $this->request->getPost('booking_item_id'));
+            $item = $itemId
+                ? $this->conn->table('booking_items')->where('id', (int) $itemId)
+                    ->where('booking_id', $id)->where('status !=', 'CANCELLED')->get()->getRowArray()
+                : null;
+            if (!$item) {
+                throw new \DomainException('Pilih item aktif dari booking ini untuk ditugaskan.');
+            }
+            $start  = $this->parseDt($this->request->getPost('start_at')) ?? $this->storedDt($item['start_at'] ?? null);
+            $end    = $this->parseDt($this->request->getPost('end_at')) ?? $this->storedDt($item['end_at'] ?? null);
 
             if (!isset(self::ASSIGN_TYPES[$type])) {
                 throw new \DomainException('Pilih jenis tugas.');
@@ -681,7 +743,7 @@ class BookingDetailController extends BaseController
 
             $this->conn->table('assignments')->insert([
                 'booking_id'             => $id,
-                'booking_item_id'        => null,
+                'booking_item_id'        => (int) $itemId,
                 'assignment_type'        => $type,
                 'user_id'                => $userId > 0 ? (int) $assignee['id'] : null,
                 'resource_id'            => $resourceId > 0 ? (int) $assignee['id'] : null,
@@ -736,12 +798,13 @@ class BookingDetailController extends BaseController
             return $this->gone();
         }
 
+        $itemSeg = (string) $this->request->getPost('booking_item_id');
         $returnUrl = $this->request->getPost('return_to_handover_form') === '1'
-            ? site_url('backoffice/handovers/' . $seg)
+            ? site_url('backoffice/handovers/' . $seg . '?item=' . rawurlencode($itemSeg))
             : null;
 
         $this->transactionUploads = [];
-        return $this->tx($seg, 'handover', function () use ($id) {
+        return $this->tx($seg, 'handover', function () use ($id, $itemSeg) {
             $bk = $this->lock($id);
 
             $type = (string) $this->request->getPost('handover_type');
@@ -749,36 +812,37 @@ class BookingDetailController extends BaseController
                 throw new \DomainException('Jenis handover tidak valid.');
             }
 
-            $need = $type === 'PICKUP' ? 'CONFIRMED' : 'ONGOING';
-            if ($bk['status'] !== $need) {
-                throw new \DomainException(
-                    $type === 'PICKUP'
-                        ? 'Serah terima ke customer hanya bisa saat booking CONFIRMED (sekarang ' . $bk['status'] . ').'
-                        : 'Pengembalian hanya bisa saat booking ONGOING (sekarang ' . $bk['status'] . ').'
-                );
-            }
-
-            $exists = $this->conn->table('handovers')->where('booking_id', $id)->where('handover_type', $type)->countAllResults();
-            if ($exists > 0) {
-                throw new \DomainException("Handover {$type} untuk booking ini sudah dicatat.");
+            $itemId = id_decode($itemSeg);
+            $item = $itemId
+                ? $this->conn->table('booking_items')->where('id', (int) $itemId)
+                    ->where('booking_id', $id)->where('status !=', 'CANCELLED')->get()->getRowArray()
+                : null;
+            if (!$item) {
+                throw new \DomainException('Pilih item aktif dari booking ini untuk serah terima.');
             }
 
             $items = $this->conn->table('booking_items')->where('booking_id', $id)
                 ->where('status !=', 'CANCELLED')->orderBy('id')->get()->getResultArray();
-            if (!$items) {
-                throw new \DomainException('Booking tidak punya item aktif.');
+            $events = $this->conn->table('handover_details d')
+                ->select('d.booking_item_id, h.handover_type')
+                ->join('handovers h', 'h.id = d.handover_id')
+                ->where('h.booking_id', $id)->get()->getResultArray();
+            $lifecycle = BookingItemLifecycle::summarize($items, $events, (string) $bk['status']);
+            $itemState = $lifecycle['items'][(int) $itemId] ?? null;
+            if (!$itemState) {
+                throw new \DomainException('Status serah-terima item tidak dapat ditentukan.');
             }
 
-            $resByItem = [];
-            $al = $this->conn->table('booking_resource_allocations a')
-                ->select('a.booking_item_id, a.resource_id')
-                ->join('booking_items i', 'i.id = a.booking_item_id')
-                ->where('i.booking_id', $id)
-                ->whereNotIn('a.allocation_status', ['CANCELLED', 'RELEASED'])
-                ->orderBy('a.id')->get()->getResultArray();
-            foreach ($al as $r) {
-                $resByItem[(int) $r['booking_item_id']] = $resByItem[(int) $r['booking_item_id']] ?? (int) $r['resource_id'];
+            if (!BookingItemLifecycle::allows($itemState, (string) $bk['status'], $type)) {
+                throw new \DomainException($type === 'PICKUP'
+                    ? 'Pickup item ini belum dapat dicatat atau sudah pernah dilakukan.'
+                    : 'Return hanya dapat dicatat untuk item yang sudah di-pickup dan belum dikembalikan.');
             }
+
+            $resourceId = $this->conn->table('booking_resource_allocations')
+                ->select('resource_id')->where('booking_item_id', (int) $itemId)
+                ->whereNotIn('allocation_status', ['CANCELLED', 'RELEASED'])
+                ->orderBy('id')->get()->getRow('resource_id');
 
             $actual = $this->parseDt($this->request->getPost('actual_at')) ?? date('Y-m-d H:i:s');
             $signaturePath = $this->storeHandoverUpload($this->request->getFile('signature'), (string) $id);
@@ -796,60 +860,79 @@ class BookingDetailController extends BaseController
             ]);
             $hid = (int) $this->conn->insertID();
 
-            $rows     = (array) $this->request->getPost('items');
+            $rows = (array) $this->request->getPost('items');
+            $in = (array) ($rows[$itemId] ?? []);
+            $cond = (string) ($in['condition'] ?? 'GOOD');
+            $cond = isset(self::CONDITIONS[$cond]) ? $cond : 'GOOD';
+            $note = isset($in['notes']) ? mb_substr(trim((string) $in['notes']), 0, 1000) : '';
+            $meter = $this->num($in['meter'] ?? null);
+            $photoPath = $this->storeHandoverUpload(
+                $this->request->getFile('handover_photos.' . (int) $itemId),
+                (string) $id
+            );
+
+            $this->conn->table('handover_details')->insert([
+                'handover_id'      => $hid,
+                'booking_item_id'  => (int) $itemId,
+                'resource_id'      => $resourceId ? (int) $resourceId : null,
+                'quantity'         => $item['quantity'],
+                'condition_status' => $cond,
+                'condition_notes'  => $note !== '' ? $note : null,
+                'meter_value'      => $meter,
+                'accessory_notes'  => isset($in['accessory']) && trim((string) $in['accessory']) !== ''
+                    ? mb_substr(trim((string) $in['accessory']), 0, 1000) : null,
+                'photo_path'       => $photoPath,
+            ]);
+            $detailId = (int) $this->conn->insertID();
             $badCount = 0;
-            foreach ($items as $it) {
-                $in    = (array) ($rows[$it['id']] ?? []);
-                $cond  = (string) ($in['condition'] ?? 'GOOD');
-                $cond  = isset(self::CONDITIONS[$cond]) ? $cond : 'GOOD';
-                $note  = isset($in['notes']) ? mb_substr(trim((string) $in['notes']), 0, 1000) : '';
-                $meter = $this->num($in['meter'] ?? null);
-                $photoPath = $this->storeHandoverUpload(
-                    $this->request->getFile('handover_photos.' . (int) $it['id']),
-                    (string) $id
-                );
 
-                $this->conn->table('handover_details')->insert([
-                    'handover_id'      => $hid,
-                    'booking_item_id'  => (int) $it['id'],
-                    'resource_id'      => $resByItem[(int) $it['id']] ?? null,
-                    'quantity'         => $it['quantity'],
-                    'condition_status' => $cond,
-                    'condition_notes'  => $note !== '' ? $note : null,
-                    'meter_value'      => $meter,
-                    'accessory_notes'  => isset($in['accessory']) && trim((string) $in['accessory']) !== ''
-                        ? mb_substr(trim((string) $in['accessory']), 0, 1000) : null,
-                    'photo_path'       => $photoPath,
+            if ($type === 'RETURN' && $cond !== 'GOOD') {
+                $badCount = 1;
+                $this->conn->table('damages')->insert([
+                    'booking_id'         => $id,
+                    'handover_detail_id' => $detailId,
+                    'resource_id'        => $resourceId ? (int) $resourceId : null,
+                    'damage_type'        => $cond,
+                    'description'        => $note !== '' ? $note : (self::CONDITIONS[$cond] . ' — ' . $item['item_name_snapshot']),
+                    'estimated_cost'     => 0,
+                    'charged_amount'     => 0,
+                    'status'             => 'REPORTED',
+                    'created_by_user_id' => $this->uid(),
                 ]);
-                $did = (int) $this->conn->insertID();
+            }
 
-                if ($type === 'RETURN' && $cond !== 'GOOD') {
-                    $badCount++;
-                    $this->conn->table('damages')->insert([
-                        'booking_id'         => $id,
-                        'handover_detail_id' => $did,
-                        'resource_id'        => $resByItem[(int) $it['id']] ?? null,
-                        'damage_type'        => $cond,
-                        'description'        => $note !== '' ? $note : (self::CONDITIONS[$cond] . ' — ' . $it['item_name_snapshot']),
-                        'estimated_cost'     => 0,
-                        'charged_amount'     => 0,
-                        'status'             => 'REPORTED',
-                        'created_by_user_id' => $this->uid(),
-                    ]);
+            $events[] = ['booking_item_id' => (int) $itemId, 'handover_type' => $type];
+            $updatedLifecycle = BookingItemLifecycle::summarize($items, $events, (string) $bk['status']);
+            $new = $updatedLifecycle['status'];
+            if ($new !== $bk['status']) {
+                $this->conn->table('bookings')->where('id', $id)->where('status', $bk['status'])->update(['status' => $new]);
+                if ($this->conn->affectedRows() === 0) {
+                    throw new \DomainException('Status booking berubah saat diproses. Muat ulang halaman.');
                 }
+
+                $this->history(
+                    $id,
+                    (string) $bk['status'],
+                    $new,
+                    "{$type} item {$item['item_name_snapshot']} (serah-terima per item)"
+                );
             }
 
-            $new = $type === 'PICKUP' ? 'ONGOING' : 'COMPLETED';
-            $this->conn->table('bookings')->where('id', $id)->where('status', $bk['status'])->update(['status' => $new]);
-            if ($this->conn->affectedRows() === 0) {
-                throw new \DomainException('Status booking berubah saat diproses. Muat ulang halaman.');
+            $this->logActivity(
+                'BOOKING_HANDOVER',
+                $id,
+                'handover',
+                "Handover {$type} item {$item['item_name_snapshot']} pada {$bk['invoice_no']}" . ($badCount ? ' (item bermasalah)' : '')
+            );
+
+            $message = ($type === 'PICKUP' ? 'Pickup' : 'Return') . " item {$item['item_name_snapshot']} berhasil dicatat.";
+            $message .= $new !== $bk['status']
+                ? " Status booking berubah menjadi {$new}."
+                : " Status booking tetap {$new} karena item lain masih berjalan.";
+            if ($badCount) {
+                $message .= ' Laporan kerusakan dibuat; tambahkan biaya pada item ini di tab Biaya jika perlu.';
             }
-
-            $this->history($id, $bk['status'], $new, $type === 'PICKUP' ? 'Serah terima ke customer' : 'Pengembalian dari customer');
-            $this->logActivity('BOOKING_HANDOVER', $id, 'handover', "Handover {$type} {$bk['invoice_no']}" . ($badCount ? " ({$badCount} item bermasalah)" : ''));
-
-            return ($type === 'PICKUP' ? 'Serah terima dicatat, booking ONGOING.' : 'Pengembalian dicatat, booking COMPLETED.')
-                . ($badCount ? " {$badCount} laporan kerusakan dibuat; tambahkan biayanya di tab Biaya jika perlu." : '');
+            return $message;
         }, $returnUrl);
     }
 

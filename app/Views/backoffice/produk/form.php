@@ -186,7 +186,7 @@ $deposit = old('deposit_amount', $isEdit
 
             <div>
                 <label for="base_price">Harga dasar (Rp)</label>
-                <input type="number" id="base_price" name="base_price" min="0" step="1000" required
+                <input type="number" id="base_price" name="base_price" min="0" step="1000" required data-rupiah
                     value="<?= esc((string) $price, 'attr') ?>">
                 <?php if ($isEdit): ?>
                 <div class="hint">Perubahan harga tidak mengubah booking yang sudah dibuat (harga dibekukan di booking).
@@ -259,7 +259,7 @@ $deposit = old('deposit_amount', $isEdit
 
             <div id="deposit-amount-wrap">
                 <label for="deposit_amount">Nominal deposit (Rp)</label>
-                <input type="number" id="deposit_amount" name="deposit_amount" min="0" step="1000"
+                <input type="number" id="deposit_amount" name="deposit_amount" min="0" step="1000" data-rupiah
                     value="<?= esc((string) (int) $deposit, 'attr') ?>">
                 <div class="hint" id="deposit-hint"></div>
             </div>

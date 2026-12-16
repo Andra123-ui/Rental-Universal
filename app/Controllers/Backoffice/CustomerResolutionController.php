@@ -82,7 +82,7 @@ class CustomerResolutionController extends BaseController
 
         return view('backoffice/customer/resolution_index', [
             'title'    => 'Account Resolution',
-            'nav'      => 'customer',
+            'nav'      => 'customer-resolution',
             'issues'   => $issues,
             'types'    => self::TYPES,
             'type'     => $type,
@@ -137,7 +137,7 @@ class CustomerResolutionController extends BaseController
 
         return view('backoffice/customer/resolution_case', [
             'title'         => 'Tinjau Kasus',
-            'nav'           => 'customer',
+            'nav'           => 'customer-resolution',
             'key'           => $key,
             'type'          => $cand['type'],
             'typeLabel'     => self::TYPES[$cand['type']],

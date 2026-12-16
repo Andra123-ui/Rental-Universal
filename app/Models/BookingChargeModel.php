@@ -30,9 +30,12 @@ class BookingChargeModel extends Model
 
     public function getByBookingId(int $bookingId): array
     {
-        return $this->where('booking_id', $bookingId)
-            ->orderBy('created_at', 'ASC')
-            ->findAll();
+        return $this->db->table($this->table . ' c')
+            ->select('c.*, i.item_name_snapshot AS booking_item_name')
+            ->join('booking_items i', 'i.id = c.booking_item_id', 'left')
+            ->where('c.booking_id', $bookingId)
+            ->orderBy('c.created_at', 'ASC')
+            ->get()->getResultArray();
     }
 }
 

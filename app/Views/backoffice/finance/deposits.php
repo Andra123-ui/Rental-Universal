@@ -37,18 +37,20 @@
                             <details class="form-box"><summary>Catat terima</summary>
                                 <form method="post" action="<?= esc($row['payment_url'], 'attr') ?>">
                                     <?= csrf_field() ?><input type="hidden" name="return_to_deposits" value="1"><input type="hidden" name="direction" value="IN"><input type="hidden" name="payment_type" value="DEPOSIT">
-                                    <label>Nominal diterima</label><input type="number" name="amount" min="1" step="1" max="<?= esc((string) max(0, (float) $row['deposit_total'] - (float) $row['held']), 'attr') ?>" required>
+                                    <label>Nominal diterima</label><input type="number" name="amount" min="1" step="1" max="<?= esc((string) max(0, (float) $row['deposit_total'] - (float) $row['held']), 'attr') ?>" data-rupiah required>
                                     <label>Metode</label><select name="method"><?php foreach (['CASH', 'TRANSFER', 'QRIS', 'EWALLET', 'CARD', 'OTHER'] as $method): ?><option value="<?= esc($method, 'attr') ?>"><?= esc($method) ?></option><?php endforeach; ?></select>
                                     <label>Referensi</label><input type="text" name="reference_no" maxlength="150">
                                     <button class="btn btn-primary btn-sm" type="submit">Simpan penerimaan</button>
                                 </form>
                             </details>
                             <?php endif; ?>
-                            <?php if ($canRefund && (float) $row['pending'] > 0): ?>
+                            <?php if ($canRefund && (float) $row['pending'] > 0 && (float) $row['balance_due'] > 0.009): ?>
+                            <div class="hint">Deposit belum bisa dikembalikan. Lunasi sisa tagihan <?= 'Rp ' . number_format((float) $row['balance_due'], 0, ',', '.') ?> terlebih dahulu.</div>
+                            <?php elseif ($canRefund && (float) $row['pending'] > 0): ?>
                             <details class="form-box"><summary>Refund / release</summary>
                                 <form method="post" action="<?= esc($row['payment_url'], 'attr') ?>" onsubmit="return confirm('Catat pengembalian deposit?')">
                                     <?= csrf_field() ?><input type="hidden" name="return_to_deposits" value="1"><input type="hidden" name="direction" value="OUT"><input type="hidden" name="payment_type" value="DEPOSIT">
-                                    <label>Nominal dikembalikan</label><input type="number" name="amount" min="1" step="1" max="<?= esc((string) (float) $row['pending'], 'attr') ?>" required>
+                                    <label>Nominal dikembalikan</label><input type="number" name="amount" min="1" step="1" max="<?= esc((string) (float) $row['pending'], 'attr') ?>" data-rupiah required>
                                     <label>Metode</label><select name="method"><?php foreach (['CASH', 'TRANSFER', 'QRIS', 'EWALLET', 'CARD', 'OTHER'] as $method): ?><option value="<?= esc($method, 'attr') ?>"><?= esc($method) ?></option><?php endforeach; ?></select>
                                     <label>Referensi</label><input type="text" name="reference_no" maxlength="150">
                                     <button class="btn btn-primary btn-sm" type="submit">Catat refund</button>
@@ -60,7 +62,7 @@
                                 <form method="post" action="<?= esc($row['deduct_url'], 'attr') ?>" onsubmit="return confirm('Terapkan potongan ke deposit?')">
                                     <?= csrf_field() ?><input type="hidden" name="booking_id" value="<?= esc($row['booking_enc'], 'attr') ?>">
                                     <label>Laporan kerusakan</label><select name="damage_id" required><option value="">Pilih laporan</option><?php foreach ($row['damages'] as $damage): ?><option value="<?= esc($damage['enc'], 'attr') ?>">#<?= (int) $damage['id'] ?> · <?= esc($damage['damage_type'] . ' — ' . $damage['description'] . ' (' . $damage['status'] . ')') ?></option><?php endforeach; ?></select>
-                                    <label>Nominal potongan</label><input type="number" name="amount" min="1" step="1" required>
+                                    <label>Nominal potongan</label><input type="number" name="amount" min="1" step="1" data-rupiah required>
                                     <button class="btn btn-primary btn-sm" type="submit">Terapkan potongan</button>
                                 </form>
                             </details>

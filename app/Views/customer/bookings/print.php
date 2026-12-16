@@ -3,6 +3,33 @@ $bizName = $business['business_name'] ?? 'Rental Universal';
 $bizAddress = $business['address'] ?? '';
 $bizPhone = $business['phone'] ?? '';
 $bizEmail = $business['email'] ?? '';
+$chargesByItem = [];
+$bookingCharges = [];
+foreach ($charges as $charge) {
+    $itemId = (int) ($charge['booking_item_id'] ?? 0);
+    if ($itemId > 0) {
+        $chargesByItem[$itemId][] = $charge;
+    } else {
+        $bookingCharges[] = $charge;
+    }
+}
+$itemSchedule = static function (array $item) {
+    $start = strtotime((string) $item['start_at']);
+    $end = strtotime((string) $item['end_at']);
+    if (!$start || !$end) {
+        return '-';
+    }
+    if (in_array(strtoupper((string) ($item['duration_unit'] ?? '')), ['DAY', 'FULL_DAY', 'NIGHT'], true)) {
+        if (date('H:i:s', $end) === '00:00:00' && date('Y-m-d', $end) > date('Y-m-d', $start)) {
+            $end--;
+        }
+        $startLabel = date('d/m/Y', $start);
+        $endLabel = date('d/m/Y', $end);
+        return $startLabel . ($endLabel !== $startLabel ? ' - ' . $endLabel : '');
+    }
+    $format = static fn ($time) => date('H:i', $time) === '00:00' ? date('d/m/Y', $time) : date('d/m/Y H:i', $time);
+    return $format($start) . ' - ' . $format($end);
+};
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -94,10 +121,8 @@ $bizEmail = $business['email'] ?? '';
                 <?php endif; ?>
             </div>
             <div class="col-6 text-end">
-                <div class="fw-bold text-muted small text-uppercase mb-1">Periode Rental:</div>
-                <div class="fw-bold small"><?= format_datetime($booking['start_at']) ?></div>
-                <div class="small text-muted">s/d</div>
-                <div class="fw-bold small"><?= format_datetime($booking['end_at']) ?></div>
+                <div class="fw-bold text-muted small text-uppercase mb-1">Jadwal Rental:</div>
+                <div class="small">Jadwal tiap item tercantum di rincian invoice.</div>
                 <div class="small text-muted mt-1">Metode: <strong><?= esc($booking['fulfillment_method'] ?? 'SELF_PICKUP') ?></strong></div>
             </div>
         </div>
@@ -107,6 +132,7 @@ $bizEmail = $business['email'] ?? '';
             <thead>
                 <tr>
                     <th>Item Rental</th>
+                    <th>Jadwal</th>
                     <th>Durasi</th>
                     <th class="text-end">Harga Satuan</th>
                     <th class="text-center">Qty</th>
@@ -120,11 +146,24 @@ $bizEmail = $business['email'] ?? '';
                             <div class="fw-bold"><?= esc($it['item_name_snapshot']) ?></div>
                             <small class="text-muted"><?= esc($it['item_type_snapshot']) ?></small>
                         </td>
+                        <td><?= esc($itemSchedule($it)) ?></td>
                         <td><?= (int)$it['duration_value'] ?> <?= esc($it['duration_unit']) ?></td>
                         <td class="text-end"><?= rupiah($it['unit_price']) ?></td>
                         <td class="text-center"><?= (int)$it['quantity'] ?></td>
                         <td class="text-end fw-bold"><?= rupiah($it['subtotal']) ?></td>
                     </tr>
+                    <?php foreach ($chargesByItem[(int) $it['id']] ?? [] as $charge): ?>
+                    <tr class="table-light">
+                        <td colspan="5" class="small">Biaya item · <?= esc($charge['description']) ?></td>
+                        <td class="text-end"><?= rupiah($charge['amount']) ?></td>
+                    </tr>
+                    <?php endforeach; ?>
+                <?php endforeach; ?>
+                <?php foreach ($bookingCharges as $charge): ?>
+                <tr class="table-light">
+                    <td colspan="5" class="small">Biaya booking · <?= esc($charge['description']) ?></td>
+                    <td class="text-end"><?= rupiah($charge['amount']) ?></td>
+                </tr>
                 <?php endforeach; ?>
             </tbody>
         </table>
