@@ -636,7 +636,20 @@ public function langsungLanjut()
         (new \App\Models\AvailabilityModel())->expireStaleBookings();
 
         $bookingModel = new BookingModel();
-        $booking = $bookingModel->where('invoice_no', $invoiceNo)->first();
+        $customerId = (int) session()->get('customer_id');
+if ($customerId <= 0) {
+    return redirect()->to('/account/bookings')
+        ->with('error', 'Silakan login untuk melihat halaman ini.');
+}
+
+$booking = $bookingModel
+    ->where('invoice_no', $invoiceNo)
+    ->where('customer_id', $customerId)
+    ->first();
+
+if (!$booking) {
+    throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound('Booking tidak ditemukan.');
+}
 
         if (!$booking) {
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
