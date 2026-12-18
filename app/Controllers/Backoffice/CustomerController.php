@@ -97,8 +97,10 @@ class CustomerController extends BaseController
         $account = $this->conn->table('customer_accounts')->where('customer_id', $id)->get()->getRowArray();
         if ($account) {
             $loginCol = $this->firstExisting(['last_login_at', 'last_login'], $this->af);
-            $account['_last_login'] = $loginCol ? ($account[$loginCol] ?? null) : null;
-            $account['_phone_view'] = $see ? (string) $account['login_phone'] : $this->mask($account['login_phone'], 5, 3);
+            $verCol   = $this->firstExisting(['phone_verified_at', 'verified_at'], $this->af);
+            $account['_last_login']  = $loginCol ? ($account[$loginCol] ?? null) : null;
+            $account['_verified_at'] = $verCol ? ($account[$verCol] ?? null) : null;
+            $account['_phone_view']  = $see ? (string) $account['login_phone'] : $this->mask($account['login_phone'], 5, 3);
         }
 
         // Dokumen identitas
@@ -417,7 +419,8 @@ class CustomerController extends BaseController
         $del = in_array('deleted_at', $this->cf, true) ? ' AND d.deleted_at IS NULL' : '';
 
         $s = 'c.*, ca.customer_id AS acc_owner, ca.status AS acc_status, ca.login_phone AS acc_phone';
-        $s .= in_array('verified_at', $this->af, true) ? ', ca.verified_at AS acc_verified_at' : ', NULL AS acc_verified_at';
+        $verCol = $this->firstExisting(['phone_verified_at', 'verified_at'], $this->af);
+        $s .= $verCol ? ", ca.{$verCol} AS acc_verified_at" : ', NULL AS acc_verified_at';
 
         $login = $this->firstExisting(['last_login_at', 'last_login'], $this->af);
         $s .= $login ? ", ca.{$login} AS acc_last_login" : ', NULL AS acc_last_login';
@@ -476,11 +479,12 @@ class CustomerController extends BaseController
                 break;
         }
 
-        if (in_array('verified_at', $this->af, true)) {
+        $verCol = $this->firstExisting(['phone_verified_at', 'verified_at'], $this->af);
+        if ($verCol) {
             if ($f['verified'] === 'yes') {
-                $qb->where('ca.verified_at IS NOT NULL', null, false);
+                $qb->where("ca.{$verCol} IS NOT NULL", null, false);
             } elseif ($f['verified'] === 'no') {
-                $qb->where('ca.customer_id IS NOT NULL', null, false)->where('ca.verified_at IS NULL', null, false);
+                $qb->where('ca.customer_id IS NOT NULL', null, false)->where("ca.{$verCol} IS NULL", null, false);
             }
         }
 

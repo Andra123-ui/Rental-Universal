@@ -135,7 +135,8 @@ $base = site_url('backoffice/customers/' . $seg);
                 <?php else: ?><span class="badge badge-warn"><?= esc($account['status']) ?></span><?php endif; ?>
             </dd>
             <dt>Verifikasi nomor login (OTP)</dt>
-            <dd><?= !empty($account['verified_at']) ? esc($fmt($account['verified_at'], true)) : '<span class="badge badge-warn">Belum</span>' ?>
+            <?php $accVerifiedAt = $account['_verified_at'] ?? $account['phone_verified_at'] ?? $account['verified_at'] ?? null; ?>
+            <dd><?= !empty($accVerifiedAt) ? esc($fmt($accVerifiedAt, true)) : '<span class="badge badge-warn">Belum</span>' ?>
             </dd>
             <dt>Login terakhir</dt>
             <dd><?= esc($fmt($account['_last_login'] ?? null, true)) ?></dd>

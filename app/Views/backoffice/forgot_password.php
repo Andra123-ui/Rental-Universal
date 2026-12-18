@@ -188,6 +188,15 @@ $success = session()->getFlashdata('success');
             <?php if ($success): ?>
             <div class="alert alert-success" role="status"><?= esc($success) ?></div>
             <?php endif; ?>
+            <?php $devResetLink = session()->getFlashdata('dev_reset_link'); ?>
+            <?php if ($devResetLink && ENVIRONMENT !== 'production'): ?>
+            <div class="alert alert-success" style="word-break:break-all;">
+                <div style="font-weight:700;margin-bottom:6px;">Link Reset Password (Mode Development):</div>
+                <a href="<?= esc($devResetLink, 'attr') ?>" style="color:#15803D;font-weight:600;text-decoration:underline;">
+                    <?= esc($devResetLink) ?>
+                </a>
+            </div>
+            <?php endif; ?>
 
             <div class="info-note">
                 Email reset akan dikirim hanya jika alamat email terdaftar dan akun dalam status aktif.

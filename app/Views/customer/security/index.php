@@ -26,9 +26,15 @@ $lastLoginIp = $account['last_login_ip'] ?? '-';
                     <div class="col-sm-6">
                         <label class="text-muted small d-block">Nomor WhatsApp Login:</label>
                         <div class="fw-bold fs-5 text-dark font-monospace"><?= esc($loginPhone) ?></div>
+                        <?php if (!empty($verifiedAt)): ?>
                         <small class="text-success fw-medium">
                             <i class="bi bi-shield-check me-1"></i> Terverifikasi sejak <?= format_date_short($verifiedAt, false) ?>
                         </small>
+                        <?php else: ?>
+                        <small class="text-warning fw-medium">
+                            <i class="bi bi-exclamation-circle me-1"></i> Belum terverifikasi
+                        </small>
+                        <?php endif; ?>
                     </div>
                     <div class="col-sm-6">
                         <label class="text-muted small d-block">Login Terakhir:</label>

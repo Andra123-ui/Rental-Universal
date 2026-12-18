@@ -141,6 +141,49 @@ class NotificationController extends BaseController
     }
 
     // ===================================================================
+    // POST /backoffice/notifications/send
+    // ===================================================================
+    public function send()
+    {
+        $this->boot();
+
+        $recipient = trim((string) $this->request->getPost('recipient'));
+        $template  = strtoupper(trim((string) $this->request->getPost('template_code')));
+        $message   = trim((string) $this->request->getPost('message'));
+
+        if ($recipient === '' || strlen(preg_replace('/\D+/', '', $recipient)) < 8) {
+            return $this->back('error', 'Nomor WhatsApp tujuan tidak valid.');
+        }
+        if ($message === '') {
+            return $this->back('error', 'Isi pesan wajib diisi.');
+        }
+        if ($template === '' || !preg_match('/^[A-Z0-9_]{2,40}$/', $template)) {
+            $template = 'MANUAL_TEST';
+        }
+        if ($this->isSensitive($template)) {
+            $template = 'MANUAL_ADMIN';
+        }
+
+        $r = (new WhatsappNotifier())->sendAndLog(null, null, $template, $recipient, $message);
+
+        $this->conn->table('activity_logs')->insert([
+            'user_id'     => (int) session()->get('admin_id'),
+            'event_type'  => 'NOTIFICATION_SEND',
+            'module'      => 'notification',
+            'entity_type' => 'notification',
+            'entity_id'   => (int) ($r['id'] ?? 0),
+            'action'      => 'send',
+            'description' => 'Kirim notifikasi WA ke ' . $recipient . ' (' . $template . ') — ' . ($r['ok'] ? 'berhasil' : 'gagal'),
+            'ip_address'  => $this->request->getIPAddress(),
+            'user_agent'  => mb_substr((string) $this->request->getUserAgent(), 0, 500),
+        ]);
+
+        return $r['ok']
+            ? $this->back('success', 'Notifikasi WhatsApp berhasil dikirim dan dicatat.')
+            : $this->back('error', 'Notifikasi dicatat sebagai FAILED: ' . ($r['error'] ?? 'Gagal mengirim.'));
+    }
+
+    // ===================================================================
     // Query
     // ===================================================================
 

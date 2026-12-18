@@ -477,6 +477,23 @@ $statusLabel = [
     .tl-label {
         flex-basis: 150px;
     }
+
+    #cal-fc .fc-header-toolbar {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+}
+
+@media (max-width: 600px) {
+    .tl-label {
+        flex-basis: 124px;
+        font-size: .76rem;
+        padding: 6px 8px;
+    }
+
+    #cal-fc {
+        padding: 12px;
+    }
 }
 </style>
 

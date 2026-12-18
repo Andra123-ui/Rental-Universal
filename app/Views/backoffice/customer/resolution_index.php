@@ -46,9 +46,66 @@ $typeBadge = ['DUP' => 'badge-warn', 'ORPHAN' => 'badge-info', 'CLAIM' => 'badge
     </div>
 </form>
 
-<div class="stat-strip">
+<div class="stat-strip" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
     <span class="stat-pill"><span class="num"><?= count($issues) ?></span> kasus</span>
 </div>
+
+<?php if ($hasTable): ?>
+<details class="form-box" style="margin-bottom:18px;">
+    <summary>+ Catat Keputusan Resolusi Manual</summary>
+    <form method="post" action="<?= site_url('backoffice/customers/account-resolution/manual') ?>">
+        <?= csrf_field() ?>
+        <div class="form-grid">
+            <div>
+                <label for="m-primary">Customer Utama</label>
+                <select id="m-primary" name="primary_customer_id" required>
+                    <option value="">— Pilih customer —</option>
+                    <?php foreach (($customers ?? []) as $c): ?>
+                    <option value="<?= (int) $c['id'] ?>">
+                        <?= esc($c['name']) ?><?= !empty($c['phone']) ? ' (' . esc($see ? $c['phone'] : ('***' . substr($c['phone'], -4))) . ')' : '' ?>
+                    </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div>
+                <label for="m-secondary">Customer Terkait (opsional)</label>
+                <select id="m-secondary" name="secondary_customer_id">
+                    <option value="">— Tidak ada —</option>
+                    <?php foreach (($customers ?? []) as $c): ?>
+                    <option value="<?= (int) $c['id'] ?>">
+                        <?= esc($c['name']) ?><?= !empty($c['phone']) ? ' (' . esc($see ? $c['phone'] : ('***' . substr($c['phone'], -4))) . ')' : '' ?>
+                    </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div>
+                <label for="m-type">Jenis Kasus</label>
+                <select id="m-type" name="issue_type">
+                    <option value="MANUAL">Tinjauan Manual</option>
+                    <?php foreach ($types as $k => $v): ?>
+                    <option value="<?= esc($k) ?>"><?= esc($v) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div>
+                <label for="m-action">Keputusan</label>
+                <select id="m-action" name="action" required>
+                    <option value="HOLD">HOLD (Tahan untuk ditinjau)</option>
+                    <option value="REJECT">REJECT (Tolak / tutup kasus)</option>
+                </select>
+            </div>
+            <div class="full">
+                <label for="m-reason">Alasan / Catatan Audit (min. 10 karakter)</label>
+                <textarea id="m-reason" name="reason" rows="2" required minlength="10" maxlength="900"
+                    placeholder="Jelaskan hasil verifikasi atau alasan keputusan..."></textarea>
+            </div>
+        </div>
+        <div class="actions">
+            <button type="submit" class="btn btn-primary">Simpan Keputusan</button>
+        </div>
+    </form>
+</details>
+<?php endif; ?>
 
 <div class="panel">
     <div class="table-wrap">
@@ -108,5 +165,51 @@ $typeBadge = ['DUP' => 'badge-warn', 'ORPHAN' => 'badge-info', 'CLAIM' => 'badge
         </table>
     </div>
 </div>
+
+<?php if (!empty($history)): ?>
+<div class="panel" style="margin-top:20px;">
+    <h3 class="panel-title">Riwayat Keputusan Resolusi</h3>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Waktu</th>
+                    <th>Jenis</th>
+                    <th>Keputusan</th>
+                    <th>Customer</th>
+                    <th>Alasan</th>
+                    <th>Operator</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($history as $h): ?>
+                <tr>
+                    <td><?= esc($fmt($h['created_at'] ?? null)) ?></td>
+                    <td><span class="badge <?= $typeBadge[$h['issue_type']] ?? 'badge-off' ?>"><?= esc($h['issue_type']) ?></span></td>
+                    <td>
+                        <?php
+                        $actBadge = $h['action'] === 'MERGE' || $h['action'] === 'LINK' ? 'badge-ok' : ($h['action'] === 'HOLD' ? 'badge-warn' : 'badge-off');
+                        ?>
+                        <span class="badge <?= $actBadge ?>"><?= esc($h['action']) ?></span>
+                    </td>
+                    <td>
+                        <?php if (!empty($h['primary_name'])): ?>
+                        <a href="<?= site_url('backoffice/customers/' . id_encode((int) $h['primary_customer_id'])) ?>"><?= esc($h['primary_name']) ?></a>
+                        <?php else: ?>
+                        #<?= (int) $h['primary_customer_id'] ?>
+                        <?php endif; ?>
+                        <?php if (!empty($h['secondary_name'])): ?>
+                        <div class="muted">terkait: <?= esc($h['secondary_name']) ?></div>
+                        <?php endif; ?>
+                    </td>
+                    <td class="muted"><?= esc($h['reason']) ?></td>
+                    <td><?= esc($h['operator_name'] ?? '-') ?></td>
+                </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+<?php endif; ?>
 
 <?= $this->endSection() ?>

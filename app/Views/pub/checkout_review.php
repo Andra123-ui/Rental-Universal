@@ -50,7 +50,7 @@ $fulfillmentLabels = [
                 </div>
 
                 <h3 style="font-size:1.05rem;margin-bottom:14px;">Item Booking</h3>
-                <div class="table-responsive" style="overflow-x: visible !important;">
+                <div class="table-responsive">
                     <table class="cart-table">
                         <thead>
                             <tr>

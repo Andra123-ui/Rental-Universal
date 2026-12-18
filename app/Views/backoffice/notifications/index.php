@@ -15,6 +15,32 @@
     <div class="stat"><div class="stat-label">Gagal</div><div class="stat-value" style="color:var(--danger-fg)"><?= (int) $counts['FAILED'] ?></div></div>
 </div>
 
+<?php if ($canRetry): ?>
+<details class="form-box" style="margin-bottom:18px;">
+    <summary>+ Kirim Notifikasi WhatsApp</summary>
+    <form method="post" action="<?= site_url('backoffice/notifications/send') ?>">
+        <?= csrf_field() ?>
+        <div class="form-grid">
+            <div>
+                <label for="n-recipient">Nomor WhatsApp Tujuan</label>
+                <input type="text" id="n-recipient" name="recipient" required placeholder="Contoh: 081234567890">
+            </div>
+            <div>
+                <label for="n-template">Kode Template</label>
+                <input type="text" id="n-template" name="template_code" value="MANUAL_INFO" maxlength="40" placeholder="MANUAL_INFO">
+            </div>
+            <div class="full">
+                <label for="n-message">Pesan WhatsApp</label>
+                <textarea id="n-message" name="message" rows="3" required placeholder="Tulis pesan notifikasi untuk pelanggan..."></textarea>
+            </div>
+        </div>
+        <div class="actions">
+            <button type="submit" class="btn btn-primary">Kirim Sekarang</button>
+        </div>
+    </form>
+</details>
+<?php endif; ?>
+
 <form method="get" action="<?= site_url('backoffice/notifications') ?>" class="filters">
     <div class="f-wide">
         <label for="q">Cari</label>

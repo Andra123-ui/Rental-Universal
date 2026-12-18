@@ -3,36 +3,15 @@
 <?= $this->section('content') ?>
 
 <style>
-/* Memaksa tabel kembali ke bentuk tabel normal */
-.table-responsive {
-    overflow-x: visible !important;
-    /* Biarkan terlihat, jangan di-hide */
-}
-
 .table-custom {
-    display: table !important;
-    width: 100% !important;
-    table-layout: auto !important;
-    white-space: normal !important;
-}
-
-.table-custom thead {
-    display: table-header-group !important;
-}
-
-.table-custom tbody {
-    display: table-row-group !important;
-}
-
-.table-custom tr {
-    display: table-row !important;
+    width: 100%;
+    min-width: 720px;
 }
 
 .table-custom th,
 .table-custom td {
-    display: table-cell !important;
-    vertical-align: middle !important;
-    padding: 12px !important;
+    vertical-align: middle;
+    padding: 12px;
 }
 </style>
 
@@ -127,8 +106,7 @@
 
 <!-- 3. BOOKINGS LIST TABLE / CARDS -->
 <div class="card-custom">
-    <!-- Gunakan overflow-x: hidden atau visible -->
-    <div class="table-responsive" style="overflow-x: hidden;">
+    <div class="table-responsive">
         <?php if (!empty($bookings)): ?>
         <table class="table table-custom align-middle">
             <thead>

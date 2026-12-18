@@ -608,6 +608,21 @@ public function langsungLanjut()
             session()->remove(self::CHECKOUT_KEY);
 
             session()->set('last_invoice', $invoiceNo);
+
+            if (!empty($custData['phone'])) {
+                try {
+                    (new \App\Libraries\WhatsappNotifier())->sendAndLog(
+                        (int) $bookingId,
+                        (int) $customerId,
+                        'BOOKING_CREATED',
+                        (string) $custData['phone'],
+                        "Halo {$custData['name']}, booking #{$invoiceNo} sebesar Rp " . number_format((float) $grandTotal, 0, ',', '.') . " berhasil dibuat. Silakan selesaikan pembayaran sebelum kedaluwarsa."
+                    );
+                } catch (\Throwable $notifyErr) {
+                    log_message('warning', 'Gagal kirim WA BOOKING_CREATED: ' . $notifyErr->getMessage());
+                }
+            }
+
             return redirect()->to('/checkout/berhasil/' . $invoiceNo);
 
         } catch (\Throwable $e) {

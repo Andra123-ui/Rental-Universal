@@ -80,15 +80,35 @@ class CustomerResolutionController extends BaseController
             $issues[] = $i;
         }
 
+        $history = [];
+        if ($hasTable) {
+            $history = $this->conn->table('customer_resolutions r')
+                ->select('r.*, cp.name AS primary_name, cs.name AS secondary_name, u.name AS operator_name')
+                ->join('customers cp', 'cp.id = r.primary_customer_id', 'left')
+                ->join('customers cs', 'cs.id = r.secondary_customer_id', 'left')
+                ->join('users u', 'u.id = r.operator_user_id', 'left')
+                ->orderBy('r.id', 'DESC')
+                ->limit(30)
+                ->get()->getResultArray();
+        }
+
+        $custQ = $this->conn->table('customers')->select('id, name, phone');
+        if (in_array('deleted_at', $this->cf, true)) {
+            $custQ->where('deleted_at', null);
+        }
+        $customers = $custQ->orderBy('name', 'ASC')->limit(200)->get()->getResultArray();
+
         return view('backoffice/customer/resolution_index', [
-            'title'    => 'Account Resolution',
-            'nav'      => 'customer-resolution',
-            'issues'   => $issues,
-            'types'    => self::TYPES,
-            'type'     => $type,
-            'status'   => $status,
-            'hasTable' => $hasTable,
-            'see'      => $this->canSeePhone(),
+            'title'     => 'Account Resolution',
+            'nav'       => 'customer-resolution',
+            'issues'    => $issues,
+            'types'     => self::TYPES,
+            'type'      => $type,
+            'status'    => $status,
+            'hasTable'  => $hasTable,
+            'see'       => $this->canSeePhone(),
+            'history'   => $history,
+            'customers' => $customers,
         ]);
     }
 
@@ -229,6 +249,59 @@ class CustomerResolutionController extends BaseController
     }
 
     // ===================================================================
+    // POST /backoffice/customers/account-resolution/manual
+    // ===================================================================
+    public function manual()
+    {
+        $this->boot();
+        if ($r = $this->guard()) {
+            return $r;
+        }
+        if (!$this->request->is('post')) {
+            return redirect()->to($this->queueUrl());
+        }
+        if (!$this->conn->tableExists('customer_resolutions')) {
+            return redirect()->to($this->queueUrl())->with('error', 'Tabel customer_resolutions belum tersedia.');
+        }
+
+        $primaryId   = (int) $this->request->getPost('primary_customer_id');
+        $secondaryId = (int) $this->request->getPost('secondary_customer_id') ?: null;
+        $issueType   = strtoupper(trim((string) $this->request->getPost('issue_type')));
+        $action      = strtoupper(trim((string) $this->request->getPost('action')));
+        $reason      = trim((string) $this->request->getPost('reason'));
+
+        if ($primaryId <= 0) {
+            return redirect()->to($this->queueUrl())->with('error', 'Pilih customer utama terlebih dahulu.');
+        }
+        if (!in_array($issueType, ['DUP', 'ORPHAN', 'CLAIM', 'MANUAL'], true)) {
+            $issueType = 'MANUAL';
+        }
+        if (!in_array($action, ['HOLD', 'REJECT'], true)) {
+            return redirect()->to($this->queueUrl())->with('error', 'Keputusan tidak valid (pilih HOLD atau REJECT).');
+        }
+        if (mb_strlen($reason) < 10) {
+            return redirect()->to($this->queueUrl())->with('error', 'Alasan wajib diisi minimal 10 karakter.');
+        }
+
+        $reason   = mb_substr($reason, 0, 900);
+        $issueKey = 'MANUAL:' . $primaryId . ':' . date('YmdHis');
+
+        $this->conn->table('customer_resolutions')->insert([
+            'issue_key'             => $issueKey,
+            'issue_type'            => $issueType,
+            'action'                => $action,
+            'primary_customer_id'   => $primaryId,
+            'secondary_customer_id' => ($secondaryId && $secondaryId !== $primaryId) ? $secondaryId : null,
+            'reason'                => $reason,
+            'operator_user_id'      => $this->uid(),
+        ]);
+
+        $this->audit($primaryId, strtolower($action), "Resolusi manual {$issueType} ({$action}): {$reason}");
+
+        return redirect()->to($this->queueUrl())->with('success', 'Keputusan resolusi manual berhasil dicatat.');
+    }
+
+    // ===================================================================
     // Aksi
     // ===================================================================
 
@@ -285,8 +358,9 @@ class CustomerResolutionController extends BaseController
         }
 
         $keep = $ta ?: $sa;
-        if ($keep && in_array('verified_at', $this->af, true) && empty($keep['verified_at'])) {
-            throw new \DomainException('Akun login belum terverifikasi (verified_at kosong). Nomor harus berhasil diverifikasi sebelum merge.');
+        $verCol = in_array('phone_verified_at', $this->af, true) ? 'phone_verified_at' : (in_array('verified_at', $this->af, true) ? 'verified_at' : null);
+        if ($keep && $verCol && empty($keep[$verCol])) {
+            throw new \DomainException('Akun login belum terverifikasi (phone_verified_at kosong). Nomor harus berhasil diverifikasi sebelum merge.');
         }
 
         // Pindahkan data
@@ -361,8 +435,9 @@ class CustomerResolutionController extends BaseController
         if ($has) {
             throw new \DomainException('Record tujuan sudah punya akun login.');
         }
-        if (in_array('verified_at', $this->af, true) && empty($acc['verified_at'])) {
-            throw new \DomainException('Akun login belum terverifikasi (verified_at kosong).');
+        $verCol = in_array('phone_verified_at', $this->af, true) ? 'phone_verified_at' : (in_array('verified_at', $this->af, true) ? 'verified_at' : null);
+        if ($verCol && empty($acc[$verCol])) {
+            throw new \DomainException('Akun login belum terverifikasi (phone_verified_at kosong).');
         }
         if (preg_replace('/\D+/', '', (string) $acc['login_phone']) !== preg_replace('/\D+/', '', (string) $t['phone'])) {
             throw new \DomainException('Nomor login akun tidak sama dengan nomor record tujuan. Link ditolak.');

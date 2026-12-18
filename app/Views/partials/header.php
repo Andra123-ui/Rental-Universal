@@ -2077,6 +2077,46 @@ if (session()->get('customer_logged_in') && session()->get('customer_id')) {
     }
 
     @media (max-width:640px) {
+        .wrap {
+            padding: 0 16px;
+        }
+
+        .nav {
+            padding: 12px 0;
+            gap: 10px;
+        }
+
+        .logo {
+            font-size: 1.15rem;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .account-trigger {
+            padding: 0 10px;
+            height: 38px;
+            font-size: 0.85rem;
+        }
+
+        .account-name {
+            max-width: 90px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .hero-art {
+            padding: 14px;
+            gap: 10px;
+            min-height: 240px;
+        }
+
+        .cart-table {
+            min-width: 560px;
+        }
+
         .footer-top-grid {
             grid-template-columns: 1fr;
         }

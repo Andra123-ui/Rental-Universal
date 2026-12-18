@@ -36,7 +36,8 @@ helper('business');
         </div>
         <?php else: ?>
         <div class="detail-grid">
-            <div>
+            <div style="min-width:0;">
+                <div class="table-responsive">
                 <table class="cart-table" id="cartTable">
                     <thead>
                         <tr>
@@ -119,6 +120,7 @@ helper('business');
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
             </div>
 
             <div class="cart-summary">

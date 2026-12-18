@@ -312,6 +312,7 @@ $routes->group('backoffice', ['namespace' => 'App\Controllers\Backoffice'], stat
         $routes->get('account-resolution', 'CustomerResolutionController::index', $resolve);
         $routes->get('account-resolution/case', 'CustomerResolutionController::show', $resolve);
         $routes->post('account-resolution/resolve', 'CustomerResolutionController::resolve', $resolve);
+        $routes->post('account-resolution/manual', 'CustomerResolutionController::manual', $resolve);
 
         // CUST-01 / CUST-02
         $routes->get('/', 'CustomerController::index', $view);
@@ -424,6 +425,7 @@ $routes->group('backoffice', ['namespace' => 'App\Controllers\Backoffice'], stat
     // =====================================================
     $routes->group('notifications', static function ($routes) {
         $routes->get('/', 'NotificationController::index', ['filter' => 'backofficeAuth:notification.view']);
+        $routes->post('send', 'NotificationController::send', ['filter' => 'backofficeAuth:notification.retry']);
         $routes->post('retry/(:segment)', 'NotificationController::retry/$1', ['filter' => 'backofficeAuth:notification.retry']);
     });
 

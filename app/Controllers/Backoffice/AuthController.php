@@ -230,10 +230,27 @@ class AuthController extends BaseController
         ]);
 
         // Kirim email reset
-        $resetLink = site_url("backoffice/reset-password?token={$token}");
+        $resetLink    = site_url("backoffice/reset-password?token={$token}");
+        $biz          = site_business();
+        $emailCfg     = config('Email');
+        $fromName     = trim((string) ($emailCfg->fromName ?: ($biz['business_name'] ?? 'Rental Universal')));
+        $fromEmail    = trim((string) $emailCfg->fromEmail);
+        if ($fromEmail === '' && filter_var($emailCfg->SMTPUser, FILTER_VALIDATE_EMAIL)) {
+            $fromEmail = $emailCfg->SMTPUser;
+        }
+        if ($fromEmail === '' && !empty($biz['email']) && filter_var($biz['email'], FILTER_VALIDATE_EMAIL)) {
+            $fromEmail = $biz['email'];
+        }
+        if ($fromEmail === '') {
+            $host = preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+            $fromEmail = 'no-reply@' . ($host === 'localhost' || $host === '127.0.0.1' ? 'rentaluniversal.local' : $host);
+        }
+
         $emailService = service('email');
+        $emailService->setFrom($fromEmail, $fromName);
+        $emailService->setMailType('html');
         $emailService->setTo($user['email']);
-        $emailService->setSubject('Reset Password — ' . (site_business()['business_name'] ?? 'Rental Universal'));
+        $emailService->setSubject('Reset Password — ' . ($biz['business_name'] ?? 'Rental Universal'));
         $emailService->setMessage(view('backoffice/email_reset_password', [
             'name'      => $user['name'],
             'resetLink' => $resetLink,
@@ -245,6 +262,12 @@ class AuthController extends BaseController
         } else {
             log_message('error', 'Gagal kirim email reset password: ' . $emailService->printDebugger(['headers']));
             $this->log((int) $user['id'], 'ADMIN_FORGOT_EMAIL_FAIL', "Gagal kirim email reset password ke {$email}", $ip, $ua);
+
+            if (ENVIRONMENT !== 'production') {
+                return redirect()->to(site_url('backoffice/forgot-password'))
+                    ->with('success', 'Token reset password berhasil dibuat. Karena SMTP email lokal belum aktif, gunakan link di bawah ini:')
+                    ->with('dev_reset_link', $resetLink);
+            }
         }
 
         return redirect()->to(site_url('backoffice'))

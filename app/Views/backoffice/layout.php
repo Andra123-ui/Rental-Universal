@@ -4,6 +4,9 @@ $nav = $nav ?? '';
 $canPayments = admin_can('payment.view') || admin_can('payment.verify') || admin_can('payment.refund') || admin_can('booking.manage');
 $canDeposits = admin_can('deposit.view') || admin_can('deposit.manage') || admin_can('payment.refund') || admin_can('booking.manage');
 $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_can('booking.manage');
+$adminName = trim((string) (session()->get('admin_name') ?? 'Admin'));
+$adminRole = trim((string) (session()->get('admin_role') ?? 'Staff'));
+$adminInitial = $adminName !== '' ? strtoupper(mb_substr($adminName, 0, 1)) : 'A';
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -13,21 +16,28 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <title><?= esc($title ?? 'Backoffice') ?> — Backoffice</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
         rel="stylesheet">
     <style>
     :root {
         --accent: #4F46E5;
+        --accent-hover: #4338CA;
         --accent-2: #06B6D4;
         --accent-soft: #EEF2FF;
         --ink: #0F172A;
         --ink-soft: #334155;
         --muted: #64748B;
-        --paper: #F4F7FC;
+        --paper: #F1F5F9;
         --card: #FFFFFF;
         --line: #E2E8F0;
-        --line-soft: #EEF2F7;
+        --line-soft: #F1F5F9;
+        --sidebar-bg: #0F172A;
+        --sidebar-surface: #1E293B;
+        --sidebar-text: #94A3B8;
+        --sidebar-hover: rgba(255, 255, 255, .07);
         --ok-bg: #DCFCE7;
         --ok-fg: #15803D;
         --warn-bg: #FEF3C7;
@@ -38,12 +48,15 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         --info-fg: #1D4ED8;
         --off-bg: #F1F5F9;
         --off-fg: #64748B;
-        --shadow-sm: 0 1px 2px rgba(15, 23, 42, .05);
-        --shadow-md: 0 4px 16px -4px rgba(15, 23, 42, .10);
-        --shadow-lg: 0 20px 40px -16px rgba(15, 23, 42, .18);
+        --shadow-xs: 0 1px 2px rgba(15, 23, 42, .04);
+        --shadow-sm: 0 1px 3px rgba(15, 23, 42, .06), 0 1px 2px rgba(15, 23, 42, .04);
+        --shadow-md: 0 6px 18px -4px rgba(15, 23, 42, .08), 0 2px 6px -2px rgba(15, 23, 42, .04);
+        --shadow-lg: 0 20px 40px -16px rgba(15, 23, 42, .22);
         --radius: 14px;
         --radius-sm: 10px;
-        --ring: 0 0 0 3px rgba(79, 70, 229, .15);
+        --ring: 0 0 0 3px rgba(79, 70, 229, .16);
+        --sidebar-w: 264px;
+        --topbar-h: 64px;
     }
 
     * {
@@ -58,146 +71,391 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         margin: 0;
         display: flex;
         min-height: 100vh;
-        background:
-            radial-gradient(1200px 500px at 100% -10%, #E0E7FF 0%, transparent 60%),
-            radial-gradient(900px 400px at -10% 110%, #CFFAFE 0%, transparent 55%),
-            var(--paper);
+        background: var(--paper);
         color: var(--ink);
-        font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
         -webkit-font-smoothing: antialiased;
         line-height: 1.5;
+        overflow-x: hidden;
+    }
+
+    body.drawer-open {
+        overflow: hidden;
     }
 
     /* ============ SIDEBAR ============ */
     .sidebar {
-        width: 244px;
+        width: var(--sidebar-w);
         flex-shrink: 0;
         overflow-y: auto;
-        background: linear-gradient(180deg, #111C3A 0%, #0B1428 100%);
+        background: linear-gradient(180deg, #0F172A 0%, #0B1120 100%);
         color: #fff;
-        padding: 22px 14px;
+        padding: 18px 14px 20px;
         position: sticky;
         top: 0;
         height: 100vh;
         display: flex;
         flex-direction: column;
-        gap: 3px;
+        gap: 2px;
         border-right: 1px solid rgba(255, 255, 255, .06);
-        box-shadow: var(--shadow-lg);
+        z-index: 1001;
     }
 
-    .sidebar .nav-label {
-        margin: 14px 12px 4px;
-        font-size: .68rem;
-        font-weight: 700;
-        letter-spacing: .08em;
-        text-transform: uppercase;
-        color: #5F6F96;
+    .sidebar::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .sidebar::-webkit-scrollbar-thumb {
+        background: rgba(148, 163, 184, .22);
+        border-radius: 999px;
+    }
+
+    .sidebar-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 8px 16px;
+        margin-bottom: 6px;
+        border-bottom: 1px solid rgba(255, 255, 255, .08);
     }
 
     .sidebar .brand {
-        font-family: 'Fraunces', serif;
-        font-size: 1.25rem;
-        font-weight: 600;
-        letter-spacing: -0.01em;
-        padding: 0 12px 20px;
+        font-size: 1.08rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
         display: flex;
         align-items: center;
         gap: 10px;
         color: #fff;
+        text-decoration: none;
     }
 
-    .sidebar .brand::before {
-        content: "";
-        width: 10px;
-        height: 10px;
-        border-radius: 3px;
+    .brand-mark {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
         background: linear-gradient(135deg, var(--accent), var(--accent-2));
-        box-shadow: 0 0 12px rgba(79, 70, 229, .7);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 6px 16px -4px rgba(79, 70, 229, .65);
+        flex-shrink: 0;
     }
 
-    .sidebar a {
+    .brand-mark svg {
+        width: 18px;
+        height: 18px;
+        stroke: #fff;
+    }
+
+    .brand-sub {
+        display: block;
+        font-size: .68rem;
+        font-weight: 500;
+        color: #64748B;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+        margin-top: 1px;
+    }
+
+    .sidebar-close {
+        display: none;
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, .12);
+        background: rgba(255, 255, 255, .06);
+        color: #CBD5E1;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+    }
+
+    .sidebar .nav-label {
+        margin: 16px 10px 4px;
+        font-size: .68rem;
+        font-weight: 700;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+        color: #64748B;
+    }
+
+    .sidebar a.nav-link {
         display: flex;
         align-items: center;
-        padding: 10px 12px;
+        gap: 10px;
+        padding: 9px 11px;
         border-radius: var(--radius-sm);
-        color: #A8B7DA;
+        color: var(--sidebar-text);
         text-decoration: none;
-        font-size: .9rem;
+        font-size: .875rem;
         font-weight: 500;
-        transition: background .18s ease, color .18s ease, transform .18s ease;
+        transition: background .16s ease, color .16s ease;
         position: relative;
     }
 
-    .sidebar a:hover {
-        background: rgba(255, 255, 255, .07);
-        color: #fff;
-        transform: translateX(2px);
+    .sidebar a.nav-link svg {
+        width: 17px;
+        height: 17px;
+        flex-shrink: 0;
+        stroke: currentColor;
+        opacity: .85;
     }
 
-    .sidebar a.active {
-        background: linear-gradient(120deg, rgba(79, 70, 229, .9), rgba(6, 182, 212, .75));
+    .sidebar a.nav-link:hover {
+        background: var(--sidebar-hover);
+        color: #F8FAFC;
+    }
+
+    .sidebar a.nav-link.active {
+        background: linear-gradient(120deg, rgba(79, 70, 229, .95), rgba(6, 182, 212, .8));
         color: #fff;
         font-weight: 600;
-        box-shadow: 0 8px 20px -8px rgba(79, 70, 229, .9);
+        box-shadow: 0 8px 20px -8px rgba(79, 70, 229, .85);
     }
 
-    .sidebar a.active::after {
-        content: "";
-        position: absolute;
-        right: 10px;
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        background: #fff;
-        opacity: .9;
+    .sidebar a.nav-link.active svg {
+        opacity: 1;
     }
 
     .sidebar .spacer {
         flex: 1;
+        min-height: 16px;
+    }
+
+    .sidebar-footer {
+        margin-top: 8px;
+        padding-top: 12px;
+        border-top: 1px solid rgba(255, 255, 255, .08);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
     }
 
     .sidebar .who {
-        padding: 12px;
-        margin-bottom: 6px;
-        font-size: .76rem;
-        color: #7C8CB3;
-        border-top: 1px solid rgba(255, 255, 255, .07);
-        line-height: 1.4;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 10px;
+        border-radius: var(--radius-sm);
+        background: rgba(255, 255, 255, .04);
+        border: 1px solid rgba(255, 255, 255, .06);
+        text-decoration: none;
+        color: #E2E8F0;
+        transition: background .16s ease;
     }
 
-    .sidebar button {
+    .sidebar .who:hover {
+        background: rgba(255, 255, 255, .08);
+    }
+
+    .who-avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        color: #fff;
+        font-weight: 700;
+        font-size: .82rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    .who-meta {
+        min-width: 0;
+        flex: 1;
+    }
+
+    .who-name {
+        font-size: .82rem;
+        font-weight: 600;
+        color: #F8FAFC;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .who-role {
+        font-size: .72rem;
+        color: #94A3B8;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .sidebar-logout-btn {
         width: 100%;
-        text-align: left;
-        padding: 10px 12px;
-        border: 1px solid rgba(252, 165, 165, .16);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 9px 12px;
+        border: 1px solid rgba(248, 113, 113, .22);
         border-radius: var(--radius-sm);
-        background: rgba(252, 165, 165, .06);
+        background: rgba(239, 68, 68, .08);
         color: #FCA5A5;
         font: inherit;
-        font-size: .88rem;
-        font-weight: 500;
+        font-size: .84rem;
+        font-weight: 600;
         cursor: pointer;
-        transition: background .18s ease, color .18s ease;
+        transition: background .16s ease, color .16s ease;
     }
 
-    .sidebar button:hover {
-        background: rgba(239, 68, 68, .16);
+    .sidebar-logout-btn:hover {
+        background: rgba(239, 68, 68, .18);
         color: #FECACA;
+    }
+
+    .sidebar-logout-btn svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .bo-backdrop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, .5);
+        backdrop-filter: blur(2px);
+        z-index: 1000;
+    }
+
+    .bo-backdrop.open {
+        display: block;
+    }
+
+    /* ============ APP SHELL (TOPBAR + MAIN) ============ */
+    .app-shell {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+    }
+
+    .topbar {
+        height: var(--topbar-h);
+        background: rgba(255, 255, 255, .88);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--line);
+        padding: 0 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        position: sticky;
+        top: 0;
+        z-index: 900;
+    }
+
+    .topbar-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+    }
+
+    .bo-menu-btn {
+        display: none;
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: #fff;
+        color: var(--ink);
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        padding: 0;
+    }
+
+    .bo-menu-btn:hover {
+        background: var(--paper);
+    }
+
+    .topbar-crumb {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        font-size: .88rem;
+        color: var(--muted);
+    }
+
+    .topbar-crumb strong {
+        color: var(--ink);
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .topbar-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-shrink: 0;
+    }
+
+    .topbar-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 12px 5px 6px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: #fff;
+        text-decoration: none;
+        color: var(--ink);
+        font-size: .82rem;
+        font-weight: 600;
+        transition: border-color .16s ease, box-shadow .16s ease;
+    }
+
+    .topbar-pill:hover {
+        border-color: var(--accent);
+        box-shadow: var(--shadow-xs);
+    }
+
+    .topbar-pill-avatar {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--accent-soft);
+        color: var(--accent);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: .75rem;
+        font-weight: 700;
+    }
+
+    .topbar-pill-role {
+        font-size: .72rem;
+        font-weight: 600;
+        color: var(--muted);
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--paper);
     }
 
     /* ============ MAIN ============ */
     .main {
         flex: 1;
         min-width: 0;
-        padding: 34px 38px 48px;
-        animation: fadeUp .45s ease both;
+        padding: 26px 30px 48px;
+        animation: fadeUp .35s ease both;
     }
 
     @keyframes fadeUp {
         from {
             opacity: 0;
-            transform: translateY(10px);
+            transform: translateY(8px);
         }
 
         to {
@@ -212,13 +470,13 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         align-items: flex-end;
         gap: 16px;
         flex-wrap: wrap;
-        margin-bottom: 26px;
-        padding-bottom: 20px;
+        margin-bottom: 22px;
+        padding-bottom: 18px;
         border-bottom: 1px solid var(--line);
     }
 
     .page-description {
-        margin: 7px 0 0;
+        margin: 6px 0 0;
         max-width: 720px;
         color: var(--muted);
         font-size: .9rem;
@@ -226,24 +484,24 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
 
     .section-heading {
         margin: 24px 0 12px;
-        font-size: 1.08rem;
-        font-weight: 600;
+        font-size: 1.05rem;
+        font-weight: 700;
         letter-spacing: -.01em;
     }
 
     .panel-intro {
-        margin: -5px 0 16px;
+        margin: -4px 0 16px;
         color: var(--muted);
         font-size: .88rem;
     }
 
     h1 {
         margin: 0;
-        font-family: 'Fraunces', serif;
-        font-size: 1.7rem;
-        font-weight: 600;
-        letter-spacing: -0.02em;
+        font-size: 1.55rem;
+        font-weight: 700;
+        letter-spacing: -0.025em;
         color: var(--ink);
+        line-height: 1.25;
     }
 
     /* ============ PANEL ============ */
@@ -251,20 +509,20 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         background: var(--card);
         border: 1px solid var(--line);
         border-radius: var(--radius);
-        padding: 22px 24px;
+        padding: 20px 22px;
         box-shadow: var(--shadow-sm);
-        transition: box-shadow .22s ease, border-color .22s ease;
+        transition: box-shadow .2s ease, border-color .2s ease;
     }
 
     .panel:hover {
         box-shadow: var(--shadow-md);
-        border-color: #CFDBEC;
+        border-color: #CBD5E1;
     }
 
     .panel-title {
         margin: 0 0 14px;
-        font-size: .98rem;
-        font-weight: 600;
+        font-size: .96rem;
+        font-weight: 700;
         letter-spacing: -0.01em;
         display: flex;
         align-items: center;
@@ -285,15 +543,15 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         align-items: center;
         justify-content: center;
         gap: 6px;
-        padding: 10px 18px;
+        padding: 9px 16px;
         border: 1px solid transparent;
         border-radius: var(--radius-sm);
         font: inherit;
         font-weight: 600;
-        font-size: .87rem;
+        font-size: .85rem;
         cursor: pointer;
         text-decoration: none;
-        transition: transform .15s ease, box-shadow .18s ease, background .18s ease, border-color .18s ease, color .18s ease;
+        transition: transform .14s ease, box-shadow .16s ease, background .16s ease, border-color .16s ease, color .16s ease;
         white-space: nowrap;
     }
 
@@ -302,21 +560,21 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     .btn-primary {
-        background: linear-gradient(120deg, var(--accent), var(--accent-2));
+        background: var(--accent);
         color: #fff;
-        box-shadow: 0 8px 18px -8px rgba(79, 70, 229, .8);
+        box-shadow: 0 4px 12px -4px rgba(79, 70, 229, .6);
     }
 
     .btn-primary:hover {
-        box-shadow: 0 12px 24px -10px rgba(79, 70, 229, .95);
-        filter: brightness(1.04);
+        background: var(--accent-hover);
+        box-shadow: 0 8px 18px -6px rgba(79, 70, 229, .75);
     }
 
     .btn-ghost {
         background: #fff;
         border-color: var(--line);
         color: var(--ink-soft);
-        box-shadow: var(--shadow-sm);
+        box-shadow: var(--shadow-xs);
     }
 
     .btn-ghost:hover {
@@ -326,8 +584,8 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     .btn-sm {
-        padding: 7px 13px;
-        font-size: .8rem;
+        padding: 6px 12px;
+        font-size: .78rem;
     }
 
     .btn-danger {
@@ -353,7 +611,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         border-radius: var(--radius-sm);
         font-size: .88rem;
         border: 1px solid transparent;
-        animation: fadeUp .35s ease both;
+        animation: fadeUp .3s ease both;
     }
 
     .alert-error {
@@ -376,6 +634,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     /* ============ TABLE ============ */
     .table-wrap {
         overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
         border-radius: var(--radius-sm);
     }
 
@@ -383,12 +642,12 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         width: 100%;
         border-collapse: separate;
         border-spacing: 0;
-        font-size: .9rem;
+        font-size: .88rem;
     }
 
     th,
     td {
-        padding: 13px 12px;
+        padding: 12px 12px;
         text-align: left;
         border-bottom: 1px solid var(--line-soft);
         vertical-align: middle;
@@ -397,12 +656,13 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     th {
         font-size: .72rem;
         text-transform: uppercase;
-        letter-spacing: .06em;
+        letter-spacing: .05em;
         color: var(--muted);
-        font-weight: 600;
+        font-weight: 700;
         background: #F8FAFC;
         position: sticky;
         top: 0;
+        white-space: nowrap;
     }
 
     th:first-child {
@@ -414,7 +674,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     tbody tr {
-        transition: background .15s ease;
+        transition: background .12s ease;
     }
 
     tbody tr:hover {
@@ -433,7 +693,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
 
     .badge {
         display: inline-block;
-        padding: 4px 11px;
+        padding: 3px 10px;
         border-radius: 999px;
         font-size: .72rem;
         font-weight: 600;
@@ -473,17 +733,18 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         flex-wrap: wrap;
         margin-bottom: 18px;
         padding: 16px;
-        background: #F8FAFF;
+        background: var(--card);
         border: 1px solid var(--line);
         border-radius: var(--radius);
+        box-shadow: var(--shadow-xs);
     }
 
     label {
         display: block;
-        margin-bottom: 7px;
-        font-size: .78rem;
-        font-weight: 600;
-        letter-spacing: .02em;
+        margin-bottom: 6px;
+        font-size: .74rem;
+        font-weight: 700;
+        letter-spacing: .03em;
         text-transform: uppercase;
         color: var(--muted);
     }
@@ -492,19 +753,19 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     select,
     textarea {
         width: 100%;
-        padding: 10px 13px;
+        padding: 9px 12px;
         border: 1px solid var(--line);
         border-radius: var(--radius-sm);
         background: #fff;
         font: inherit;
-        font-size: .92rem;
+        font-size: .88rem;
         color: var(--ink);
-        transition: border-color .18s ease, box-shadow .18s ease;
+        transition: border-color .16s ease, box-shadow .16s ease;
     }
 
     input,
     select {
-        height: 42px;
+        height: 40px;
     }
 
     textarea {
@@ -522,7 +783,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     .form-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 18px 22px;
+        gap: 18px 20px;
     }
 
     .form-grid .full {
@@ -538,7 +799,8 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     .actions {
         display: flex;
         gap: 10px;
-        margin-top: 24px;
+        flex-wrap: wrap;
+        margin-top: 22px;
     }
 
     .inline {
@@ -550,9 +812,26 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         gap: 10px;
         justify-content: flex-end;
         align-items: center;
+        flex-wrap: wrap;
         margin-top: 18px;
         font-size: .84rem;
         color: var(--muted);
+    }
+
+    dialog {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 22px;
+        max-width: min(540px, calc(100vw - 24px));
+        width: 100%;
+        box-shadow: var(--shadow-lg);
+        background: #fff;
+        color: var(--ink);
+    }
+
+    dialog::backdrop {
+        background: rgba(15, 23, 42, .45);
+        backdrop-filter: blur(2px);
     }
 
     /* ============ DASHBOARD ============ */
@@ -565,7 +844,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     .grid-2 {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 22px;
+        gap: 20px;
     }
 
     /* ============ LIST ============ */
@@ -581,7 +860,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         gap: 14px;
         padding: 12px 0;
         border-bottom: 1px solid var(--line-soft);
-        font-size: .9rem;
+        font-size: .88rem;
     }
 
     .list li:last-child {
@@ -590,7 +869,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
 
     .list-time {
         flex: 0 0 66px;
-        font-size: .78rem;
+        font-size: .76rem;
         font-weight: 700;
         color: var(--accent);
         background: var(--accent-soft);
@@ -616,7 +895,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     .list-main a:hover {
-        color: var(--accent-2);
+        color: var(--accent-hover);
         text-decoration: underline;
     }
 
@@ -654,7 +933,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     .detail-grid {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 22px;
+        gap: 20px;
     }
 
     .dl {
@@ -662,7 +941,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         grid-template-columns: 110px 1fr;
         gap: 9px 14px;
         margin: 0;
-        font-size: .9rem;
+        font-size: .88rem;
     }
 
     .dl dt {
@@ -696,13 +975,13 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     .tab {
-        padding: 10px 15px;
+        padding: 10px 14px;
         border: 0;
         border-bottom: 2px solid transparent;
         background: transparent;
         color: var(--muted);
         font: inherit;
-        font-size: .9rem;
+        font-size: .88rem;
         font-weight: 600;
         cursor: pointer;
         transition: color .15s ease, border-color .15s ease;
@@ -752,7 +1031,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     .form-box[open] {
         flex: 1 1 100%;
         box-shadow: var(--shadow-md);
-        border-color: #CFDBEC;
+        border-color: #CBD5E1;
     }
 
     .form-box summary {
@@ -796,7 +1075,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         gap: 16px;
         padding: 11px 0;
         border-bottom: 1px solid var(--line-soft);
-        font-size: .9rem;
+        font-size: .88rem;
     }
 
     .tl-time {
@@ -819,21 +1098,25 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     .stats-bar {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 1px;
-        background: var(--line);
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
-        overflow: hidden;
+        gap: 16px;
         margin-bottom: 20px;
-        box-shadow: var(--shadow-sm);
     }
 
     .stat {
         background: var(--card);
-        padding: 20px 22px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 18px 20px;
         display: flex;
         flex-direction: column;
         gap: 6px;
+        box-shadow: var(--shadow-sm);
+        transition: transform .16s ease, box-shadow .16s ease;
+    }
+
+    .stat:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--shadow-md);
     }
 
     .stat-label {
@@ -845,19 +1128,17 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     .stat-value {
-        font-family: 'Fraunces', serif;
-        font-size: 2.1rem;
-        font-weight: 600;
-        line-height: 1;
-        letter-spacing: -0.02em;
+        font-size: 1.95rem;
+        font-weight: 800;
+        line-height: 1.05;
+        letter-spacing: -0.03em;
         color: var(--ink);
         font-variant-numeric: tabular-nums;
     }
 
     .stat-value small {
-        font-family: 'IBM Plex Sans', sans-serif;
         font-size: .82rem;
-        font-weight: 500;
+        font-weight: 600;
         color: var(--muted);
         margin-left: 2px;
     }
@@ -869,10 +1150,11 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
 
     .stat.highlight {
         background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+        border-color: transparent;
     }
 
     .stat.highlight .stat-label {
-        color: rgba(255, 255, 255, .75);
+        color: rgba(255, 255, 255, .82);
     }
 
     .stat.highlight .stat-value {
@@ -880,12 +1162,12 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     .stat.highlight .stat-sub {
-        color: rgba(255, 255, 255, .85);
+        color: rgba(255, 255, 255, .88);
     }
 
     .util-track {
         margin-top: 6px;
-        height: 4px;
+        height: 5px;
         border-radius: 999px;
         background: var(--line);
         overflow: hidden;
@@ -900,7 +1182,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     .stat.highlight .util-track {
-        background: rgba(255, 255, 255, .22);
+        background: rgba(255, 255, 255, .24);
     }
 
     .stat.highlight .util-track span {
@@ -911,18 +1193,16 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     .finance-strip {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 1px;
-        background: var(--line);
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
-        overflow: hidden;
+        gap: 16px;
         margin-bottom: 20px;
-        box-shadow: var(--shadow-sm);
     }
 
     .fin-cell {
         background: var(--card);
-        padding: 18px 22px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 18px 20px;
+        box-shadow: var(--shadow-sm);
     }
 
     .fin-cell .stat-label {
@@ -930,13 +1210,12 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     .fin-cell .fin-amount {
-        font-family: 'Fraunces', serif;
         font-size: 1.5rem;
-        font-weight: 600;
+        font-weight: 800;
         color: var(--ink);
         font-variant-numeric: tabular-nums;
-        letter-spacing: -0.01em;
-        line-height: 1.1;
+        letter-spacing: -0.02em;
+        line-height: 1.15;
     }
 
     .fin-cell .fin-amount.is-danger {
@@ -976,13 +1255,12 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         font-size: .8rem;
         background: var(--warn-bg);
         color: var(--warn-fg);
-        font-weight: 500;
+        font-weight: 600;
     }
 
     .stat-pill .num {
-        font-family: 'Fraunces', serif;
-        font-size: 1.15rem;
-        font-weight: 600;
+        font-size: 1.1rem;
+        font-weight: 800;
     }
 
     .badge-group {
@@ -1012,11 +1290,10 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     .role-strip .role-label strong {
-        font-family: 'Fraunces', serif;
-        font-size: 1rem;
+        font-size: .96rem;
         color: var(--ink);
         margin-left: 6px;
-        font-weight: 600;
+        font-weight: 700;
     }
 
     .role-badges {
@@ -1027,8 +1304,8 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
 
     /* ============ SCROLLBAR ============ */
     ::-webkit-scrollbar {
-        width: 10px;
-        height: 10px;
+        width: 8px;
+        height: 8px;
     }
 
     ::-webkit-scrollbar-track {
@@ -1038,7 +1315,6 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     ::-webkit-scrollbar-thumb {
         background: #CBD5E1;
         border-radius: 999px;
-        border: 2px solid var(--paper);
     }
 
     ::-webkit-scrollbar-thumb:hover {
@@ -1046,7 +1322,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
     }
 
     /* ============ RESPONSIVE ============ */
-    @media (max-width: 1080px) {
+    @media (max-width: 1120px) {
         .stats-bar {
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
@@ -1060,57 +1336,36 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         }
     }
 
-    @media (max-width: 860px) {
-        body {
-            flex-direction: column;
-        }
-
+    @media (max-width: 960px) {
         .sidebar {
-            width: 100%;
-            height: auto;
-            position: static;
-            flex-direction: row;
-            flex-wrap: wrap;
-            align-items: center;
-            padding: 12px;
-            gap: 6px;
-            border-right: 0;
-            border-bottom: 1px solid rgba(255, 255, 255, .1);
+            position: fixed;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: min(280px, 84vw);
+            transform: translateX(-100%);
+            transition: transform .24s cubic-bezier(.16, 1, .3, 1);
+            box-shadow: var(--shadow-lg);
         }
 
-        .sidebar .brand {
-            padding: 0 12px 0 4px;
+        .sidebar.open {
+            transform: translateX(0);
         }
 
-        .sidebar .nav-label {
-            flex-basis: 100%;
-            margin: 8px 8px 0;
+        .sidebar-close {
+            display: inline-flex;
         }
 
-        .sidebar .spacer,
-        .sidebar .who {
-            display: none;
+        .bo-menu-btn {
+            display: inline-flex;
         }
 
-        .sidebar a {
-            padding: 8px 12px;
-        }
-
-        .sidebar a.active::after {
-            display: none;
-        }
-
-        .sidebar form {
-            display: inline;
-        }
-
-        .sidebar button {
-            width: auto;
-            padding: 8px 12px;
+        .topbar {
+            padding: 0 16px;
         }
 
         .main {
-            padding: 22px 16px 40px;
+            padding: 20px 16px 40px;
         }
 
         .page-head {
@@ -1118,7 +1373,7 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         }
 
         h1 {
-            font-size: 1.4rem;
+            font-size: 1.35rem;
         }
 
         .form-grid {
@@ -1129,12 +1384,12 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
             grid-template-columns: 1fr;
         }
 
-        .table-wrap {
-            overflow-x: auto;
+        .table-wrap table {
+            min-width: 620px;
         }
     }
 
-    @media (max-width: 560px) {
+    @media (max-width: 600px) {
         .stats-bar {
             grid-template-columns: 1fr;
         }
@@ -1144,7 +1399,51 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         }
 
         .stat-value {
-            font-size: 1.85rem;
+            font-size: 1.7rem;
+        }
+
+        .topbar-pill-role {
+            display: none;
+        }
+
+        .filters {
+            padding: 14px;
+        }
+
+        .filters>div,
+        .filters>.f-wide,
+        .filters>.f-actions {
+            flex: 1 1 100%;
+            min-width: 0;
+        }
+
+        .filters>.f-actions .btn {
+            flex: 1;
+        }
+
+        .panel {
+            padding: 16px;
+        }
+
+        .dl {
+            grid-template-columns: 1fr;
+            gap: 4px 0;
+        }
+
+        .dl dt {
+            font-size: .76rem;
+            text-transform: uppercase;
+            letter-spacing: .03em;
+            margin-top: 6px;
+        }
+
+        .timeline li {
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .tl-time {
+            flex: 0 0 auto;
         }
     }
 
@@ -1187,39 +1486,140 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
 </head>
 
 <body>
-    <aside class="sidebar">
-        <div class="brand">Backoffice</div>
+    <div class="bo-backdrop" id="bo-backdrop" aria-hidden="true"></div>
+
+    <aside class="sidebar" id="bo-sidebar" aria-label="Navigasi Backoffice">
+        <div class="sidebar-head">
+            <a href="<?= site_url('backoffice/dashboard') ?>" class="brand">
+                <span class="brand-mark">
+                    <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                    </svg>
+                </span>
+                <span>
+                    Backoffice
+                    <span class="brand-sub">Rental Universal</span>
+                </span>
+            </a>
+            <button type="button" class="sidebar-close" id="bo-close-btn" aria-label="Tutup menu">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+            </button>
+        </div>
+
         <a href="<?= site_url('backoffice/dashboard') ?>"
-            class="<?= $nav === 'dashboard' ? 'active' : '' ?>">Dashboard</a>
+            class="nav-link <?= $nav === 'dashboard' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 13h8V3H3zM13 21h8V11h-8zM13 3h8v6h-8zM3 21h8v-6H3z" />
+            </svg>
+            <span>Dashboard</span>
+        </a>
+
         <?php if (admin_can('booking.view')): ?>
         <div class="nav-label">Siklus Booking</div>
-        <a href="<?= site_url('backoffice/bookings') ?>" class="<?= $nav === 'booking' ? 'active' : '' ?>">Booking</a>
-        <a href="<?= site_url('backoffice/calendar') ?>" class="<?= $nav === 'calendar' ? 'active' : '' ?>">Kalender</a>
+        <a href="<?= site_url('backoffice/bookings') ?>" class="nav-link <?= $nav === 'booking' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="16" y1="13" x2="8" y2="13" />
+                <line x1="16" y1="17" x2="8" y2="17" />
+            </svg>
+            <span>Booking</span>
+        </a>
+        <a href="<?= site_url('backoffice/calendar') ?>" class="nav-link <?= $nav === 'calendar' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+            <span>Kalender</span>
+        </a>
         <?php endif; ?>
+
         <?php if ($canPayments || $canDeposits || $canCharges): ?>
         <div class="nav-label">Keuangan</div>
         <?php if ($canPayments): ?>
-        <a href="<?= site_url('backoffice/payments') ?>" class="<?= $nav === 'finance-payments' ? 'active' : '' ?>">Pembayaran</a>
+        <a href="<?= site_url('backoffice/payments') ?>"
+            class="nav-link <?= $nav === 'finance-payments' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="1" y="4" width="22" height="16" rx="2" />
+                <line x1="1" y1="10" x2="23" y2="10" />
+            </svg>
+            <span>Pembayaran</span>
+        </a>
         <?php endif; ?>
         <?php if ($canDeposits): ?>
-        <a href="<?= site_url('backoffice/deposits') ?>" class="<?= $nav === 'finance-deposits' ? 'active' : '' ?>">Deposit</a>
+        <a href="<?= site_url('backoffice/deposits') ?>"
+            class="nav-link <?= $nav === 'finance-deposits' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            </svg>
+            <span>Deposit</span>
+        </a>
         <?php endif; ?>
         <?php if ($canCharges): ?>
-        <a href="<?= site_url('backoffice/charges') ?>" class="<?= $nav === 'finance-charges' ? 'active' : '' ?>">Biaya tambahan</a>
+        <a href="<?= site_url('backoffice/charges') ?>"
+            class="nav-link <?= $nav === 'finance-charges' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="16" />
+                <line x1="8" y1="12" x2="16" y2="12" />
+            </svg>
+            <span>Biaya tambahan</span>
+        </a>
         <?php endif; ?>
         <?php endif; ?>
+
         <?php if (admin_can('operations.view') || admin_can('operations.manage') || admin_can('booking.manage') || admin_can('resource.view') || admin_can('resource.manage')
                || admin_can('product.view') || admin_can('product.manage')): ?>
         <div class="nav-label">Operasional</div>
         <?php if (admin_can('operations.view') || admin_can('operations.manage') || admin_can('booking.manage')): ?>
-        <a href="<?= site_url('backoffice/assignments') ?>" class="<?= $nav === 'ops-assignments' ? 'active' : '' ?>">Assignment</a>
-        <a href="<?= site_url('backoffice/handovers') ?>" class="<?= $nav === 'ops-handovers' ? 'active' : '' ?>">Serah terima</a>
-        <a href="<?= site_url('backoffice/damages') ?>" class="<?= $nav === 'ops-damages' ? 'active' : '' ?>">Kerusakan / kehilangan</a>
+        <a href="<?= site_url('backoffice/assignments') ?>"
+            class="nav-link <?= $nav === 'ops-assignments' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 11 12 14 22 4" />
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+            </svg>
+            <span>Assignment</span>
+        </a>
+        <a href="<?= site_url('backoffice/handovers') ?>"
+            class="nav-link <?= $nav === 'ops-handovers' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="17 1 21 5 17 9" />
+                <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                <polyline points="7 23 3 19 7 15" />
+                <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+            </svg>
+            <span>Serah terima</span>
+        </a>
+        <a href="<?= site_url('backoffice/damages') ?>"
+            class="nav-link <?= $nav === 'ops-damages' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            <span>Kerusakan / kehilangan</span>
+        </a>
         <?php endif; ?>
         <?php if (admin_can('resource.view') || admin_can('resource.manage') || admin_can('product.view') || admin_can('product.manage')): ?>
-        <a href="<?= site_url('backoffice/maintenance') ?>" class="<?= $nav === 'ops-maintenance' ? 'active' : '' ?>">Maintenance</a>
+        <a href="<?= site_url('backoffice/maintenance') ?>"
+            class="nav-link <?= $nav === 'ops-maintenance' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+            </svg>
+            <span>Maintenance</span>
+        </a>
         <?php endif; ?>
         <?php endif; ?>
+
         <?php
         $canCustomerList = admin_can('customer.view') || admin_can('customer.manage') || admin_can('customer.verify') || admin_can('booking.view');
         $canCustomerVerify = admin_can('customer.verify');
@@ -1229,15 +1629,38 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         <div class="nav-label">Pelanggan</div>
         <?php if ($canCustomerList): ?>
         <a href="<?= site_url('backoffice/customers') ?>"
-            class="<?= $nav === 'customer' ? 'active' : '' ?>">Customer</a>
+            class="nav-link <?= $nav === 'customer' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+            <span>Customer</span>
+        </a>
         <?php endif; ?>
         <?php if ($canCustomerVerify): ?>
         <a href="<?= site_url('backoffice/verifikasi-identitas') ?>"
-            class="<?= $nav === 'verifikasi' ? 'active' : '' ?>">Verifikasi Identitas</a>
+            class="nav-link <?= $nav === 'verifikasi' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="5" width="20" height="14" rx="2" />
+                <circle cx="8" cy="12" r="2" />
+                <line x1="13" y1="10" x2="18" y2="10" />
+                <line x1="13" y1="14" x2="17" y2="14" />
+            </svg>
+            <span>Verifikasi Identitas</span>
+        </a>
         <?php endif; ?>
         <?php if ($canCustomerResolve): ?>
         <a href="<?= site_url('backoffice/customers/account-resolution') ?>"
-            class="<?= $nav === 'customer-resolution' ? 'active' : '' ?>">Account Resolution</a>
+            class="nav-link <?= $nav === 'customer-resolution' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            <span>Account Resolution</span>
+        </a>
         <?php endif; ?>
         <?php endif; ?>
 
@@ -1253,126 +1676,333 @@ $canCharges = admin_can('charge.view') || admin_can('charge.manage') || admin_ca
         <?php if ($canProd || $canCat || $canJenis || $canRes || $canPrice || $canAvail || $canBlackout): ?>
         <div class="nav-label">Katalog &amp; Harga</div>
         <?php if ($canProd): ?>
-        <a href="<?= site_url('backoffice/produk') ?>" class="<?= $nav === 'produk' ? 'active' : '' ?>">Produk</a>
+        <a href="<?= site_url('backoffice/produk') ?>" class="nav-link <?= $nav === 'produk' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+            </svg>
+            <span>Produk</span>
+        </a>
         <?php endif; ?>
         <?php if ($canCat): ?>
-        <a href="<?= site_url('backoffice/kategori') ?>" class="<?= $nav === 'kategori' ? 'active' : '' ?>">Kategori</a>
+        <a href="<?= site_url('backoffice/kategori') ?>" class="nav-link <?= $nav === 'kategori' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+            </svg>
+            <span>Kategori</span>
+        </a>
         <?php endif; ?>
         <?php if ($canJenis): ?>
-        <a href="<?= site_url('backoffice/jenis') ?>" class="<?= $nav === 'jenis' ? 'active' : '' ?>">Jenis</a>
+        <a href="<?= site_url('backoffice/jenis') ?>" class="nav-link <?= $nav === 'jenis' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+                <line x1="7" y1="7" x2="7.01" y2="7" />
+            </svg>
+            <span>Jenis</span>
+        </a>
         <?php endif; ?>
         <?php if ($canRes): ?>
         <a href="<?= site_url('backoffice/resources') ?>"
-            class="<?= $nav === 'resource' ? 'active' : '' ?>">Resource</a>
+            class="nav-link <?= $nav === 'resource' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="7" width="20" height="14" rx="2" />
+                <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+            </svg>
+            <span>Resource</span>
+        </a>
         <?php endif; ?>
         <?php if ($canProd): ?>
-        <a href="<?= site_url('backoffice/packages') ?>" class="<?= $nav === 'paket' ? 'active' : '' ?>">Paket</a>
+        <a href="<?= site_url('backoffice/packages') ?>" class="nav-link <?= $nav === 'paket' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="16.5" y1="9.4" x2="7.5" y2="4.21" />
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                <line x1="12" y1="22.08" x2="12" y2="12" />
+            </svg>
+            <span>Paket</span>
+        </a>
         <?php endif; ?>
         <?php if ($canPrice): ?>
-        <a href="<?= site_url('backoffice/pricing-rules') ?>" class="<?= $nav === 'harga' ? 'active' : '' ?>">Aturan
-            Harga</a>
+        <a href="<?= site_url('backoffice/pricing-rules') ?>" class="nav-link <?= $nav === 'harga' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="1" x2="12" y2="23" />
+                <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+            </svg>
+            <span>Aturan Harga</span>
+        </a>
         <?php endif; ?>
         <?php if ($canAvail): ?>
         <a href="<?= site_url('backoffice/availability-rules') ?>"
-            class="<?= $nav === 'ketersediaan' ? 'active' : '' ?>">Ketersediaan</a>
+            class="nav-link <?= $nav === 'ketersediaan' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+            </svg>
+            <span>Ketersediaan</span>
+        </a>
         <?php endif; ?>
         <?php if ($canBlackout): ?>
         <a href="<?= site_url('backoffice/blackouts') ?>"
-            class="<?= $nav === 'blackout' ? 'active' : '' ?>">Blackout</a>
+            class="nav-link <?= $nav === 'blackout' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
+            </svg>
+            <span>Blackout</span>
+        </a>
         <?php endif; ?>
         <?php endif; ?>
 
         <?php if (admin_can('document.view') || admin_can('document.manage') || admin_can('notification.view')): ?>
         <div class="nav-label">Dokumen &amp; Notifikasi</div>
         <?php if (admin_can('document.view') || admin_can('document.manage')): ?>
-        <a href="<?= site_url('backoffice/documents') ?>" class="<?= $nav === 'dokumen' ? 'active' : '' ?>">Dokumen</a>
+        <a href="<?= site_url('backoffice/documents') ?>" class="nav-link <?= $nav === 'dokumen' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+                <polyline points="13 2 13 9 20 9" />
+            </svg>
+            <span>Dokumen</span>
+        </a>
         <?php endif; ?>
         <?php if (admin_can('notification.view')): ?>
         <a href="<?= site_url('backoffice/notifications') ?>"
-            class="<?= $nav === 'notifikasi' ? 'active' : '' ?>">Notifikasi</a>
+            class="nav-link <?= $nav === 'notifikasi' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span>Notifikasi</span>
+        </a>
         <?php endif; ?>
         <?php endif; ?>
 
         <?php if (admin_can('report.view') || admin_can('report.finance')): ?>
         <div class="nav-label">Laporan</div>
         <a href="<?= site_url('backoffice/reports') ?>"
-            class="<?= $nav === 'laporan-dashboard' ? 'active' : '' ?>">Ringkasan</a>
+            class="nav-link <?= $nav === 'laporan-dashboard' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="20" x2="18" y2="10" />
+                <line x1="12" y1="20" x2="12" y2="4" />
+                <line x1="6" y1="20" x2="6" y2="14" />
+            </svg>
+            <span>Ringkasan</span>
+        </a>
         <?php if (admin_can('report.view')): ?>
         <a href="<?= site_url('backoffice/reports/bookings') ?>"
-            class="<?= $nav === 'laporan-bookings' ? 'active' : '' ?>">Laporan Booking</a>
+            class="nav-link <?= $nav === 'laporan-bookings' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+            </svg>
+            <span>Laporan Booking</span>
+        </a>
         <?php endif; ?>
         <?php if (admin_can('report.finance')): ?>
         <a href="<?= site_url('backoffice/reports/finance') ?>"
-            class="<?= $nav === 'laporan-finance' ? 'active' : '' ?>">Laporan Keuangan</a>
+            class="nav-link <?= $nav === 'laporan-finance' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+                <polyline points="17 6 23 6 23 12" />
+            </svg>
+            <span>Laporan Keuangan</span>
+        </a>
         <?php endif; ?>
         <?php if (admin_can('report.view')): ?>
         <a href="<?= site_url('backoffice/reports/utilization') ?>"
-            class="<?= $nav === 'laporan-utilization' ? 'active' : '' ?>">Utilisasi Resource</a>
+            class="nav-link <?= $nav === 'laporan-utilization' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+                <path d="M22 12A10 10 0 0 0 12 2v10z" />
+            </svg>
+            <span>Utilisasi Resource</span>
+        </a>
         <a href="<?= site_url('backoffice/reports/customers') ?>"
-            class="<?= $nav === 'laporan-customers' ? 'active' : '' ?>">Laporan Customer</a>
+            class="nav-link <?= $nav === 'laporan-customers' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                <circle cx="8.5" cy="7" r="4" />
+                <polyline points="17 11 19 13 23 9" />
+            </svg>
+            <span>Laporan Customer</span>
+        </a>
         <?php endif; ?>
         <?php endif; ?>
+
         <?php if (admin_can('branch.manage') || admin_can('user.manage') || admin_can('role.manage') || admin_can('permission.manage')
                || admin_can('setting.business') || admin_can('setting.system') || admin_can('audit.view')): ?>
         <div class="nav-label">Pengaturan</div>
         <?php endif; ?>
         <?php if (admin_can('branch.manage')): ?>
-        <a href="<?= site_url('backoffice/branches') ?>" class="<?= $nav === 'cabang' ? 'active' : '' ?>">Cabang</a>
+        <a href="<?= site_url('backoffice/branches') ?>" class="nav-link <?= $nav === 'cabang' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                <circle cx="12" cy="10" r="3" />
+            </svg>
+            <span>Cabang</span>
+        </a>
         <?php endif; ?>
         <?php if (admin_can('user.manage')): ?>
-        <a href="<?= site_url('backoffice/users') ?>" class="<?= $nav === 'user' ? 'active' : '' ?>">User</a>
+        <a href="<?= site_url('backoffice/users') ?>" class="nav-link <?= $nav === 'user' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+            </svg>
+            <span>User</span>
+        </a>
         <?php endif; ?>
         <?php if (admin_can('role.manage')): ?>
-        <a href="<?= site_url('backoffice/roles') ?>" class="<?= $nav === 'role' ? 'active' : '' ?>">Role</a>
+        <a href="<?= site_url('backoffice/roles') ?>" class="nav-link <?= $nav === 'role' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="M9 12l2 2 4-4" />
+            </svg>
+            <span>Role</span>
+        </a>
         <?php endif; ?>
         <?php if (admin_can('permission.manage')): ?>
         <a href="<?= site_url('backoffice/permissions') ?>"
-            class="<?= $nav === 'permission' ? 'active' : '' ?>">Permission</a>
+            class="nav-link <?= $nav === 'permission' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <span>Permission</span>
+        </a>
         <?php endif; ?>
         <?php if (admin_can('setting.business')): ?>
         <a href="<?= site_url('backoffice/settings/business') ?>"
-            class="<?= $nav === 'profil-usaha' ? 'active' : '' ?>">Profil Usaha</a>
+            class="nav-link <?= $nav === 'profil-usaha' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                <polyline points="9 22 9 12 15 12 15 22" />
+            </svg>
+            <span>Profil Usaha</span>
+        </a>
         <?php endif; ?>
         <?php if (admin_can('setting.system')): ?>
         <a href="<?= site_url('backoffice/settings/system') ?>"
-            class="<?= $nav === 'pengaturan' ? 'active' : '' ?>">Pengaturan Sistem</a>
+            class="nav-link <?= $nav === 'pengaturan' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            <span>Pengaturan Sistem</span>
+        </a>
         <?php endif; ?>
         <?php if (admin_can('audit.view')): ?>
-        <a href="<?= site_url('backoffice/activity-logs') ?>" class="<?= $nav === 'audit' ? 'active' : '' ?>">Activity
-            Log</a>
-        <?php endif; ?>
-        <div class="spacer"></div>
-        <a class="who" href="<?= site_url('backoffice/account') ?>"
-            style="display:block;<?= $nav === 'akun' ? 'color:#fff' : '' ?>">
-            <?= esc(session()->get('admin_name')) ?> · <?= esc(session()->get('admin_role')) ?> — Profil Saya
+        <a href="<?= site_url('backoffice/activity-logs') ?>"
+            class="nav-link <?= $nav === 'audit' ? 'active' : '' ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+            </svg>
+            <span>Activity Log</span>
         </a>
-        <form action="<?= site_url('backoffice/logout') ?>" method="post">
-            <?= csrf_field() ?>
-            <button type="submit">Keluar</button>
-        </form>
+        <?php endif; ?>
+
+        <div class="spacer"></div>
+
+        <div class="sidebar-footer">
+            <a class="who" href="<?= site_url('backoffice/account') ?>"
+                style="<?= $nav === 'akun' ? 'border-color:rgba(79,70,229,.7);background:rgba(79,70,229,.18);' : '' ?>">
+                <span class="who-avatar"><?= esc($adminInitial) ?></span>
+                <span class="who-meta">
+                    <span class="who-name" style="display:block;"><?= esc($adminName) ?></span>
+                    <span class="who-role" style="display:block;"><?= esc($adminRole) ?> · Profil Saya</span>
+                </span>
+            </a>
+            <form action="<?= site_url('backoffice/logout') ?>" method="post">
+                <?= csrf_field() ?>
+                <button type="submit" class="sidebar-logout-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                        <polyline points="16 17 21 12 16 7" />
+                        <line x1="21" y1="12" x2="9" y2="12" />
+                    </svg>
+                    <span>Keluar</span>
+                </button>
+            </form>
+        </div>
     </aside>
 
-    <main class="main">
-        <?php if (session()->getFlashdata('success')): ?>
-        <div class="alert alert-success"><?= esc(session()->getFlashdata('success')) ?></div>
-        <?php endif; ?>
-        <?php if (session()->getFlashdata('error')): ?>
-        <div class="alert alert-error"><?= esc(session()->getFlashdata('error')) ?></div>
-        <?php endif; ?>
-        <?php if (session()->getFlashdata('errors')): ?>
-        <div class="alert alert-error">
-            <ul>
-                <?php foreach ((array) session()->getFlashdata('errors') as $e): ?>
-                <li><?= esc($e) ?></li>
-                <?php endforeach; ?>
-            </ul>
-        </div>
-        <?php endif; ?>
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="topbar-left">
+                <button type="button" class="bo-menu-btn" id="bo-open-btn" aria-label="Buka menu navigasi"
+                    aria-controls="bo-sidebar" aria-expanded="false">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="3" y1="12" x2="21" y2="12" />
+                        <line x1="3" y1="6" x2="21" y2="6" />
+                        <line x1="3" y1="18" x2="21" y2="18" />
+                    </svg>
+                </button>
+                <div class="topbar-crumb">
+                    <span>Backoffice</span>
+                    <span>/</span>
+                    <strong><?= esc($title ?? 'Dashboard') ?></strong>
+                </div>
+            </div>
 
-        <?= $this->renderSection('content') ?>
-    </main>
+            <div class="topbar-right">
+                <a href="<?= site_url('backoffice/account') ?>" class="topbar-pill" title="Profil Saya">
+                    <span class="topbar-pill-avatar"><?= esc($adminInitial) ?></span>
+                    <span><?= esc($adminName) ?></span>
+                    <span class="topbar-pill-role"><?= esc($adminRole) ?></span>
+                </a>
+            </div>
+        </header>
+
+        <main class="main">
+            <?php if (session()->getFlashdata('success')): ?>
+            <div class="alert alert-success"><?= esc(session()->getFlashdata('success')) ?></div>
+            <?php endif; ?>
+            <?php if (session()->getFlashdata('error')): ?>
+            <div class="alert alert-error"><?= esc(session()->getFlashdata('error')) ?></div>
+            <?php endif; ?>
+            <?php if (session()->getFlashdata('errors')): ?>
+            <div class="alert alert-error">
+                <ul>
+                    <?php foreach ((array) session()->getFlashdata('errors') as $e): ?>
+                    <li><?= esc($e) ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+            <?php endif; ?>
+
+            <?= $this->renderSection('content') ?>
+        </main>
+    </div>
 
     <script>
+    (function() {
+        var sidebar = document.getElementById('bo-sidebar');
+        var backdrop = document.getElementById('bo-backdrop');
+        var openBtn = document.getElementById('bo-open-btn');
+        var closeBtn = document.getElementById('bo-close-btn');
+
+        function setDrawer(open) {
+            if (!sidebar || !backdrop) return;
+            sidebar.classList.toggle('open', open);
+            backdrop.classList.toggle('open', open);
+            document.body.classList.toggle('drawer-open', open);
+            if (openBtn) openBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+
+        if (openBtn) openBtn.addEventListener('click', function() { setDrawer(true); });
+        if (closeBtn) closeBtn.addEventListener('click', function() { setDrawer(false); });
+        if (backdrop) backdrop.addEventListener('click', function() { setDrawer(false); });
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') setDrawer(false);
+        });
+        if (sidebar) {
+            sidebar.querySelectorAll('a.nav-link, a.who').forEach(function(link) {
+                link.addEventListener('click', function() {
+                    if (window.innerWidth <= 960) setDrawer(false);
+                });
+            });
+        }
+    })();
+
     (function() {
         function formatDots(digits) {
             if (!digits) return '';

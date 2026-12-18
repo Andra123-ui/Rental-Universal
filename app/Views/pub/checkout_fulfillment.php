@@ -385,7 +385,7 @@
             </div>
 
             <!-- ACTION BUTTONS -->
-            <div style="display:flex; gap:16px; margin-top:30px;">
+            <div style="display:flex; gap:16px; margin-top:30px; flex-wrap:wrap;">
                 <a href="<?= base_url('/checkout') ?>" class="btn btn-outline"
                     style="padding: 14px 24px; border-radius: 8px;">
                     Kembali
